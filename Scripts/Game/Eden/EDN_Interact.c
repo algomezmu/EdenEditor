@@ -25,6 +25,7 @@ class EDN_Interact
 	protected static const float DRAG_THRESHOLD = 6;
 
 	static int s_iArmed = -1;			// palette index armed for placement
+	static bool s_bPlaceBox;			// the armed prop is a box that offers every configured soldier
 	static int s_iPlaceSoldier;			// the armed character is placed as this configured soldier
 	static bool s_bMulti;				// MULTI toggle: clicks add to the selection
 	static int s_iLinkSource;			// waypoint / trigger id waiting for a target
@@ -621,6 +622,15 @@ class EDN_Interact
 		{
 			EDN_Soldiers.Assign(item, configured);
 			label = configured.m_sName;
+		}
+
+		if (s_bPlaceBox && cat == EDN_ECat.OBJECT)
+		{
+			for (int s = 0; s < EDN_Soldiers.Count(); s++)
+			{
+				item.m_aOffer.Insert(EDN_Soldiers.Get(s).m_iId);
+			}
+			extra = " " + EDN_Lang.Tr("It offers every configured soldier: right-click it to change that.");
 		}
 
 		EDN_Favourites.Used(s_iArmed);

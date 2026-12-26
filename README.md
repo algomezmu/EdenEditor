@@ -28,10 +28,11 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
 
 1. Friends join the hosted server (Server Browser / friends list / direct IP). The mod downloads automatically. They wait until you start.
 2. Press **START**. Everyone deploys on the mission's spawn points.
-3. To play yourself as a normal soldier, press **JOIN**. Double-press **Backspace** to return to the editor.
-4. **STOP** ends the mission and restores the editor state so you can keep editing. A trigger set to END MISSION also ends it.
+3. To play yourself as a normal soldier, press **JOIN**. Double-press **Backspace** to look around with the editor camera: the mission goes on, and your soldier stays where you left him, standing still (he can be hit). The first button of the bar is then **BACK TO SOLDIER** and puts you back in him. If he died, you appear on a spawn point again.
+4. PLAY AS is switched off while the mission runs. **STOP** ends the mission for everybody: the players go back to the waiting screen, and appear again at the next START. It restores the editor state so you can keep editing. A trigger set to END MISSION also ends it.
 5. While the mission runs, the editor is view-only.
 - A **Spawn Point (any faction)** puts the players on the side of the nearest soldiers (within 200 m, as placed in the editor). Without soldiers around it is BLUFOR. To choose the side yourself, right-click the spawn point, FACTION.
+- **Right-click an object in the list on the left** to take the camera to it.
 
 ## 5. Ambushes and equipment
 
@@ -74,6 +75,8 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
 
 1. Press **SOLDIERS** in the top bar, then NEW. Choose the character, and then what he wears, his weapons and the extra things he carries. The picture shows the result. A new weapon brings its own magazines.
 2. **PLACE ON THE MAP** places him as a unit. Right-click a unit already placed: CONFIGURED SOLDIER changes it into one of the list, and CHANGE HIS EQUIPMENT... makes a new configured soldier from it.
+3. **PLACE THIS BOX ON THE MAP** (green bar of the window) puts a box that offers every configured soldier. Press **BOX** to choose its type: arsenal boxes, wooden crates, plastic crates in several colours, or any object with the search. For a box that is already placed, the same button changes its type and keeps what it offers.
+   To set it by hand:
 3. **For the players:** right-click a box (any object works) and choose SOLDIERS IN THE BOX. Mark which ones the box offers and what can be done with them: TAKE THE EQUIPMENT, SOLDIER JOINS THE PLAYER, or both.
 4. In the game the player goes to the box and uses **Configured soldiers**. The soldiers who join follow him (12 at most).
 5. The soldiers are saved with the mission, 22 at most. **EXPORT / IMPORT** also keeps them in files of their own, to use them in other missions or to send them to somebody:

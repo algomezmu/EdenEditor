@@ -37,6 +37,12 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 
 	protected bool m_bAdminPlays;	// server: the admin asked to play as a normal character
 	protected bool m_bAdminChar;	// admin: currently controlling that character (editor hidden)
+	protected IEntity m_Soldier;	// server: the admin's soldier while the admin looks around with the editor camera
+	protected bool m_bSoldierWaits;	// editor client: the server keeps such a soldier
+	protected vector m_vLeft;		// where the admin left him
+	protected int m_iStartTick;
+	protected float m_fLook;
+	protected int m_iAlone;
 	protected bool m_bStopping;		// server: the mission is being stopped, nobody deploys
 	protected bool m_bTestRun;		// PLAY AS started the mission just for a test: other players keep waiting
 	protected bool m_bWaitHint;
@@ -126,14 +132,20 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 	// Admin: starts the mission for everybody. The admin stays in the editor camera (JOIN to play).
 	string StartSession()
 	{
+		// Pressed again while the mission runs: back into the game. A double click does not count.
+		if (m_bSession && EDN_Scenario.IsPlaying())
+		{
+			if (System.GetTickCount() - m_iStartTick < 1500)
+				return string.Empty;
+			return JoinAsPlayer();
+		}
+		m_iStartTick = System.GetTickCount();
+
 		if (m_bSession && IsRemoteEditor())
 			return RemoteRequest(EDN_ECmd.START, 0);
 
 		if (!m_bSession || !IsAdminLocal())
 			return "Only the host can start the mission.";
-
-		if (EDN_Scenario.IsPlaying())
-			return "Already running.";
 
 		int spawns = 0;
 		for (int i = 0; i < EDN_Scenario.Count(); i++)
@@ -195,6 +207,7 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		m_bAdminPlays = false;
 		if (m_bAdminChar)
 			ReturnAdminToEditor();
+		RemoveSoldier();
 
 		PlayerManager manager = GetGame().GetPlayerManager();
 		array<int> ids = {};
@@ -212,6 +225,7 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 			EDN_Scenario.DeleteEntity(entity);
 		}
 
+		EveryoneWaits();
 		string result = EDN_Scenario.Stop();
 		BroadcastMessage("Mission stopped: the host is editing");
 		m_bStopping = false;
@@ -247,20 +261,100 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		m_bExitDown = false;
 		m_iExitTick = 0;
 		EDN_EdenMenu.Hide();
+		if (IsAlive(m_Soldier))
+		{
+			TakeSoldier(pc);
+			m_fHintTimer = 0.7;
+			return string.Empty;
+		}
 		logic.Deploy_S(pc.GetPlayerId());
 		Print("[EDEN] Session: the admin joins as a player", LogLevel.NORMAL);
 		return string.Empty;
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Admin: removes the admin's character and shows the editor again.
+	static bool IsAlive(IEntity unit)
+	{
+		if (!unit)
+			return false;
+
+		DamageManagerComponent damage = DamageManagerComponent.Cast(unit.FindComponent(DamageManagerComponent));
+		return !damage || damage.GetState() != EDamageState.DESTROYED;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The admin has a soldier in the running mission and can go back to him.
+	bool HasSoldierWaiting()
+	{
+		return m_bSoldierWaits || IsAlive(m_Soldier);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Server: the admin looks around with the editor camera. His soldier stays in the mission, standing still.
+	protected void LeaveSoldier(PlayerController pc)
+	{
+		IEntity entity = pc.GetControlledEntity();
+		pc.SetControlledEntity(null);
+		if (!entity)
+			return;
+
+		if (!EDN_Scenario.IsPlaying() || m_bStopping || !IsAlive(entity))
+		{
+			GetGame().GetCallqueue().CallLater(EDN_Scenario.DeleteEntity, 200, false, entity);
+			return;
+		}
+
+		EDN_Scenario.TakeOwnership(entity);
+		EDN_Scenario.SetAI(entity, false);
+		m_Soldier = entity;
+		Print("[EDEN] Session: the soldier of the admin stays in the mission", LogLevel.NORMAL);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Server: the admin goes back to the soldier he left.
+	protected void TakeSoldier(PlayerController pc)
+	{
+		if (pc != GetGame().GetPlayerController())
+		{
+			RplComponent rpl = RplComponent.Cast(m_Soldier.FindComponent(RplComponent));
+			if (rpl)
+				rpl.GiveExt(pc.GetRplIdentity(), false);
+		}
+		pc.SetControlledEntity(m_Soldier);
+		m_Soldier = null;
+		Print("[EDEN] Session: the admin is back in his soldier", LogLevel.NORMAL);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void RemoveSoldier()
+	{
+		if (m_Soldier)
+			EDN_Scenario.DeleteEntity(m_Soldier);
+		m_Soldier = null;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The mission stopped: everybody is in the list of the next start.
+	protected void EveryoneWaits()
+	{
+		EDN_SessionSpawnLogic logic = GetSessionLogic();
+		if (logic)
+			logic.WaitAll_S();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Admin: shows the editor again. The mission goes on and the admin's soldier waits in it.
 	void ReturnAdminToEditor()
 	{
 		if (m_bDedicated)
 		{
 			SCR_PlayerController remotePc = SCR_PlayerController.Cast(GetGame().GetPlayerController());
 			if (remotePc)
+			{
+				if (remotePc.GetControlledEntity())
+					m_vLeft = remotePc.GetControlledEntity().GetOrigin();
 				remotePc.EDN_Send(EDN_ECmd.LEAVE, 0, string.Empty);
+			}
 			return;
 		}
 
@@ -271,10 +365,9 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		PlayerController pc = GetGame().GetPlayerController();
 		if (pc)
 		{
-			IEntity entity = pc.GetControlledEntity();
-			pc.SetControlledEntity(null);
-			if (entity)
-				GetGame().GetCallqueue().CallLater(EDN_Scenario.DeleteEntity, 200, false, entity);
+			LeaveSoldier(pc);
+			if (m_Soldier)
+				FocusCamera(m_Soldier.GetOrigin(), 14);
 		}
 
 		CameraManager cm = GetGame().GetCameraManager();
@@ -324,6 +417,15 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 			BeginEditor();
 			return;
 		}
+
+		// The mission was stopped: back to the waiting camera.
+		if (pc.GetControlledEntity())
+			m_iAlone = 0;
+		else
+			m_iAlone++;
+		CameraManager cameras = GetGame().GetCameraManager();
+		if (m_iAlone >= 2 && cameras && m_Camera && cameras.CurrentCamera() != m_Camera)
+			cameras.SetCamera(m_Camera);
 
 		if (pc.GetControlledEntity())
 		{
@@ -414,6 +516,7 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		}
 
 		UpdateObserver();
+		SendLook(timeSlice);
 		if (m_FreeCam && !EDN_EdenUI.IsDialogOpen())
 		{
 			m_FreeCam.Update(timeSlice);
@@ -424,6 +527,25 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		EDN_Interact.PollKeys();
 		EDN_Interact.DrawEditor();
 		EDN_EdenUI.Tick();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Dedicated server: while the mission runs the server has to know what the editor camera looks at, or it
+	// sends nothing from there.
+	protected void SendLook(float timeSlice)
+	{
+		if (!m_bDedicated || !m_FreeCam || !EDN_Scenario.IsPlaying())
+			return;
+
+		m_fLook += timeSlice;
+		if (m_fLook < 0.5)
+			return;
+
+		m_fLook = 0;
+		vector at = m_FreeCam.GetPosition();
+		SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerController());
+		if (pc)
+			pc.EDN_Send(EDN_ECmd.LOOK, 0, string.Format("%1,%2", Math.Round(at[0]), Math.Round(at[2])));
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -636,6 +758,9 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 	// first member is used. Backspace or Esc returns to the editor with everything restored.
 	string EnterCharacter(EDN_Item item)
 	{
+		if (m_bSession && EDN_Scenario.IsPlaying())
+			return "PLAY AS only works while editing: press STOP first, or play as your own soldier.";
+
 		if (!item)
 			return "PLAY AS: first select a character or group.";
 
@@ -916,11 +1041,16 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Editor client: what the server reports (0 idle, 1 mission running, 2 joined as a player, 3 playing as a unit).
+	// Editor client: what the server reports (0 idle, 1 mission running, 2 joined as a player, 3 playing as a unit,
+	// 4 mission running and the admin's soldier waits in it).
 	void OnServerState(int state, string text)
 	{
 		if (!text.IsEmpty())
 			EDN_Interact.SetStatus(text);
+
+		m_bSoldierWaits = state == 4;
+		if (state == 4)
+			state = 1;
 
 		int old = m_iRemote;
 		m_iRemote = state;
@@ -939,7 +1069,11 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		if (state == 1)
 		{
 			if (old >= 2)
+			{
 				RemoteBackToEditor();
+				if (m_bSoldierWaits)
+					FocusCamera(m_vLeft, 14);
+			}
 		}
 		else if (state == 2)
 		{
@@ -1053,7 +1187,10 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 				m_sRx += text;
 				break;
 			case EDN_ECmd.START:
-				Srv_Start(false, -1);
+				if (EDN_Scenario.IsPlaying())
+					Srv_Join();
+				else
+					Srv_Start(false, -1);
 				break;
 			case EDN_ECmd.JOIN:
 				Srv_Join();
@@ -1072,6 +1209,9 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 				break;
 			case EDN_ECmd.CLEAN:
 				Srv_Clean();
+				break;
+			case EDN_ECmd.LOOK:
+				Srv_Look(playerId, text);
 				break;
 		}
 	}
@@ -1102,6 +1242,16 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected void Srv_Look(int playerId, string text)
+	{
+		array<string> at = {};
+		text.Split(",", at, true);
+		PlayerController pc = GetGame().GetPlayerManager().GetPlayerController(playerId);
+		if (pc && at.Count() == 2)
+			RplComponent.InsertMPObserver(pc.GetRplIdentity(), at[0].ToFloat(), at[1].ToFloat());
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected int Srv_State()
 	{
 		if (!EDN_Scenario.IsPlaying())
@@ -1110,6 +1260,8 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 			return 3;
 		if (m_bAdminPlays)
 			return 2;
+		if (IsAlive(m_Soldier))
+			return 4;
 		return 1;
 	}
 
@@ -1203,24 +1355,27 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		}
 
 		m_bAdminPlays = true;
+		PlayerController pc = GetGame().GetPlayerManager().GetPlayerController(m_iEditorId);
+		if (pc && IsAlive(m_Soldier))
+		{
+			TakeSoldier(pc);
+			Srv_Reply(m_iEditorId, 2, string.Empty);
+			return;
+		}
+
 		logic.Deploy_S(m_iEditorId);
 		Print("[EDEN] Session: the admin joins as a player", LogLevel.NORMAL);
 		Srv_Reply(m_iEditorId, 2, string.Empty);
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// The editor's character goes away; the mission keeps running.
+	// The editor's character stays where it is; the mission keeps running.
 	protected void Srv_Leave()
 	{
 		m_bAdminPlays = false;
 		PlayerController pc = GetGame().GetPlayerManager().GetPlayerController(m_iEditorId);
 		if (pc)
-		{
-			IEntity entity = pc.GetControlledEntity();
-			pc.SetControlledEntity(null);
-			if (entity)
-				GetGame().GetCallqueue().CallLater(EDN_Scenario.DeleteEntity, 200, false, entity);
-		}
+			LeaveSoldier(pc);
 		Srv_Reply(m_iEditorId, Srv_State(), string.Empty);
 	}
 
@@ -1257,6 +1412,8 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 			EDN_Scenario.DeleteEntity(entity);
 		}
 
+		RemoveSoldier();
+		EveryoneWaits();
 		EDN_Scenario.EndRun();
 		BroadcastMessage("Mission stopped: the host is editing");
 		m_bStopping = false;
@@ -1267,13 +1424,12 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 	//------------------------------------------------------------------------------------------------
 	protected void Srv_PlayAs(int index)
 	{
-		m_iPlayAsIndex = index;
-		if (EDN_Scenario.IsPlaying())
+		if (EDN_Scenario.IsPlaying() || m_bStarting)
 		{
-			if (!m_bStarting)
-				Srv_TakeOver();
+			Srv_Reply(m_iEditorId, Srv_State(), "PLAY AS only works while editing: press STOP first, or play as your own soldier.");
 			return;
 		}
+		m_iPlayAsIndex = index;
 
 		Srv_Start(false, index);
 	}

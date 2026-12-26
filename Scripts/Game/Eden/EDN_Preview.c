@@ -12,6 +12,7 @@ class EDN_Preview
 	protected static vector s_vCenter;
 	protected static float s_fYaw = 35;
 	protected static RenderTargetWidget s_wRender;
+	protected static RenderTargetWidget s_wBox;		// the picture of a window; it comes before the one of the panel
 	protected static ItemPreviewWidget s_wItem;
 
 	protected static const ResourceName WORLD_PREFAB = "{5F3A1C2B9D7E4A71}Prefabs/Eden/EDN_PreviewWorld.et";
@@ -40,8 +41,36 @@ class EDN_Preview
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// A picture of a prop inside a window. It holds the preview world until CloseBox.
+	static void ShowBox(Widget parent, float x, float y, float w, float h, string prefab)
+	{
+		s_wBox = null;
+		if (!LoadEntity(prefab))
+			return;
+
+		s_wBox = RenderTargetWidget.Cast(GetGame().GetWorkspace().CreateWidget(WidgetType.RenderTargetWidgetTypeID, WidgetFlags.VISIBLE | WidgetFlags.IGNORE_CURSOR, Color.White, 6, parent));
+		if (!s_wBox)
+			return;
+
+		FrameSlot.SetPos(s_wBox, x, y);
+		FrameSlot.SetSize(s_wBox, w, h);
+		BaseWorld shown = s_World.GetRef();
+		s_wBox.SetWorld(shown, 0);
+		s_fZoom = 1.4;	// the picture is as tall as it is wide
+		PlaceCamera();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void CloseBox()
+	{
+		s_wBox = null;
+		s_sShown = string.Empty;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	static void Detach()
 	{
+		s_wBox = null;
 		s_wRender = null;
 		s_wItem = null;
 		s_sShown = string.Empty;
@@ -68,7 +97,7 @@ class EDN_Preview
 	// prefab: full resource name; empty hides the picture. Returns false when nothing can be drawn.
 	static bool Show(string prefab, int cat)
 	{
-		if (prefab == s_sShown)
+		if (prefab == s_sShown || s_wBox)
 			return true;
 
 		s_sShown = prefab;
@@ -193,6 +222,11 @@ class EDN_Preview
 		if (!root)
 			return null;
 
+		// The colour of many props is only another material on the same mesh.
+		ResourceName mainMesh;
+		string colours;
+		SCR_Global.GetModelAndRemapFromResource(res.GetResource().GetResourceName(), mainMesh, colours);
+
 		array<IEntity> parts = {};
 		bool any;
 		foreach (int i, SCR_BasePreviewEntry entry : entries)
@@ -218,7 +252,10 @@ class EDN_Preview
 					VObject object = mesh.GetResource().ToVObject();
 					if (object)
 					{
-						part.SetObject(object, string.Empty);
+						if (entry.m_Mesh == mainMesh)
+							part.SetObject(object, colours);
+						else
+							part.SetObject(object, string.Empty);
 						any = true;
 					}
 				}
@@ -298,7 +335,7 @@ class EDN_Preview
 	// Every frame: the object turns slowly.
 	static void Update(float timeSlice)
 	{
-		if (!s_wRender || !s_wRender.IsVisible() || !s_World)
+		if (!s_World || (!s_wBox && (!s_wRender || !s_wRender.IsVisible())))
 			return;
 
 		s_fYaw = Math.Repeat(s_fYaw + TURN_SPEED * timeSlice, 360);

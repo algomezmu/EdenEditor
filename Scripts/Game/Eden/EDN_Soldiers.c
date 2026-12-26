@@ -600,9 +600,9 @@ class EDN_Soldiers
 			if (old)
 			{
 				Contents(old, loose);
-				manager.TryDeleteItem(old);
+				Take(manager, old);
 			}
-			if (cloth != NOTHING && !manager.TrySpawnPrefabToStorage(cloth, worn, place.GetID()))
+			if (cloth != NOTHING && !Put(manager, cloth, worn, place.GetID()))
 				Print("[EDEN] Soldier " + soldier.m_sName + ": cannot wear " + cloth, LogLevel.WARNING);
 		}
 
@@ -617,14 +617,14 @@ class EDN_Soldiers
 			if (carried)
 			{
 				AmmoOf(carried, oldAmmo);
-				if (!manager.TryDeleteItem(carried))
+				if (!Take(manager, carried))
 					ForceWeapon(unit, holder, string.Empty);
 			}
 			if (weapon == NOTHING)
 				continue;
 
 			InventoryStorageSlot mount = holder.GetSlotInfo();
-			if ((!mount.GetStorage() || !manager.TrySpawnPrefabToStorage(weapon, mount.GetStorage(), mount.GetID())) && !ForceWeapon(unit, holder, weapon))
+			if ((!mount.GetStorage() || !Put(manager, weapon, mount.GetStorage(), mount.GetID())) && !ForceWeapon(unit, holder, weapon))
 			{
 				Print("[EDEN] Soldier " + soldier.m_sName + ": cannot carry " + weapon, LogLevel.WARNING);
 				continue;
@@ -708,7 +708,116 @@ class EDN_Soldiers
 		BaseInventoryStorageComponent storage = manager.FindStorageForResource(prefab, EStoragePurpose.PURPOSE_DEPOSIT);
 		if (!storage)
 			return false;
-		return manager.TrySpawnPrefabToStorage(prefab, storage);
+		return Put(manager, prefab, storage, -1);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The inventory only works on the server. An editor on a client of a dedicated server looks at characters of its
+	// own, and there the things are put into the slots directly.
+	protected static bool Put(SCR_InventoryStorageManagerComponent manager, string prefab, BaseInventoryStorageComponent storage, int slot)
+	{
+		if (Replication.IsServer())
+			return manager.TrySpawnPrefabToStorage(prefab, storage, slot);
+
+		Resource res = EDN_Names.Load(prefab);
+		if (!res || !res.IsValid())
+			return false;
+
+		EntitySpawnParams params = new EntitySpawnParams();
+		params.TransformMode = ETransformMode.WORLD;
+		storage.GetOwner().GetWorldTransform(params.Transform);
+		IEntity thing = GetGame().SpawnEntityPrefabLocal(res, storage.GetOwner().GetWorld(), params);
+		if (!thing)
+			return false;
+
+		InventoryStorageSlot place;
+		if (slot >= 0)
+			place = storage.GetSlot(slot);
+		else
+			place = storage.FindSuitableSlotForItem(thing);
+		if (!place || place.GetAttachedEntity())
+		{
+			SCR_EntityHelper.DeleteEntityAndChildren(thing);
+			return false;
+		}
+		place.AttachEntity(thing);
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static bool Take(SCR_InventoryStorageManagerComponent manager, IEntity thing)
+	{
+		if (Replication.IsServer())
+			return manager.TryDeleteItem(thing);
+
+		InventoryItemComponent item = InventoryItemComponent.Cast(thing.FindComponent(InventoryItemComponent));
+		if (!item || !item.GetParentSlot())
+			return false;
+
+		item.GetParentSlot().DetachEntity(false);
+		SCR_EntityHelper.DeleteEntityAndChildren(thing);
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Client: what a character of the game wears, holds and carries, to give it back to him later.
+	static void Note(IEntity unit, notnull array<string> slots, notnull array<string> things)
+	{
+		slots.Clear();
+		things.Clear();
+		for (int slot = 0; slot < EDN_Gear.SLOT_COUNT; slot++)
+		{
+			IEntity worn = WornIn(unit, slot);
+			slots.Insert(PrefabOf(worn));
+			if (worn && slot < EDN_Gear.WEAPON1)
+				Contents(worn, things);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void GiveBack(IEntity unit, notnull array<string> slots, notnull array<string> things)
+	{
+		SCR_InventoryStorageManagerComponent manager = ManagerOf(unit);
+		EquipedLoadoutStorageComponent worn = EquipedLoadoutStorageComponent.Cast(unit.FindComponent(EquipedLoadoutStorageComponent));
+		if (!manager || !worn)
+			return;
+
+		for (int slot = 0; slot < EDN_Gear.WEAPON1; slot++)
+		{
+			LoadoutSlotInfo place = worn.GetSlotFromArea(EDN_Gear.AreaOf(slot));
+			if (!place)
+				continue;
+
+			IEntity old = worn.GetClothFromArea(EDN_Gear.AreaOf(slot));
+			if (old)
+				Take(manager, old);
+			if (!slots[slot].IsEmpty())
+				Put(manager, slots[slot], worn, place.GetID());
+		}
+
+		for (int gun = EDN_Gear.WEAPON1; gun < EDN_Gear.SLOT_COUNT; gun++)
+		{
+			WeaponSlotComponent holder = WeaponSlot(unit, gun);
+			if (holder && PrefabOf(holder.GetWeaponEntity()) != slots[gun])
+				ForceWeapon(unit, holder, slots[gun]);
+		}
+
+		// Some clothes come with something in them already.
+		array<string> now = {};
+		for (int c = 0; c < EDN_Gear.WEAPON1; c++)
+		{
+			IEntity cloth = WornIn(unit, c);
+			if (cloth)
+				Contents(cloth, now);
+		}
+		foreach (string thing : things)
+		{
+			int at = now.Find(thing);
+			if (at >= 0)
+				now.Remove(at);
+			else
+				Carry(manager, thing);
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -755,7 +864,7 @@ class EDN_Soldiers
 		manager.GetItems(items, EStoragePurpose.PURPOSE_DEPOSIT);
 		foreach (IEntity item : items)
 		{
-			if (item && ammo.Find(PrefabOf(item)) >= 0 && manager.TryDeleteItem(item))
+			if (item && ammo.Find(PrefabOf(item)) >= 0 && Take(manager, item))
 				count++;
 		}
 		return count;
@@ -841,6 +950,8 @@ class EDN_Model
 	// One model per character, used again for every change: the game closes when a dressed character is deleted.
 	protected static ref map<string, IEntity> s_mModels = new map<string, IEntity>();
 	protected static ref map<string, string> s_mKits = new map<string, string>();	// what each one had at first
+	protected static ref map<string, ref array<string>> s_mSlots = new map<string, ref array<string>>();	// the same on a client
+	protected static ref map<string, ref array<string>> s_mThings = new map<string, ref array<string>>();
 
 	//------------------------------------------------------------------------------------------------
 	protected static string KeyOf(EDN_Soldier soldier)
@@ -872,7 +983,10 @@ class EDN_Model
 		if (s_mModels.Find(soldier.m_sBase, known) && known && s_mKits.Find(soldier.m_sBase, kit))
 		{
 			s_Entity = known;
-			EDN_Soldiers.Unpack(s_Entity, kit);
+			if (Replication.IsServer())
+				EDN_Soldiers.Unpack(s_Entity, kit);
+			else
+				EDN_Soldiers.GiveBack(s_Entity, s_mSlots.Get(soldier.m_sBase), s_mThings.Get(soldier.m_sBase));
 			GetGame().GetCallqueue().CallLater(Dress, 150, false, soldier, s_Entity, key);
 			GetGame().GetCallqueue().CallLater(Ready, 400, false, s_Entity, key);
 			return;
@@ -908,6 +1022,11 @@ class EDN_Model
 		{
 			s_mModels.Set(soldier.m_sBase, entity);
 			s_mKits.Set(soldier.m_sBase, EDN_Soldiers.Pack(entity));
+			array<string> slots = {};
+			array<string> things = {};
+			EDN_Soldiers.Note(entity, slots, things);
+			s_mSlots.Set(soldier.m_sBase, slots);
+			s_mThings.Set(soldier.m_sBase, things);
 		}
 		s_iRefused = EDN_Soldiers.Dress(entity, soldier);
 	}

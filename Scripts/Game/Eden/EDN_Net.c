@@ -11,7 +11,8 @@ enum EDN_ECmd
 	LEAVE,		// back from JOIN to the editor
 	PLAYAS,		// take over the unit with item index "arg"
 	EXITPLAY,	// back from PLAY AS to the editor
-	CLEAN		// remove what is left on the map (units of old runs, saved by the server)
+	CLEAN,		// remove what is left on the map (units of old runs, saved by the server)
+	LOOK		// where the editor camera is while the mission runs
 }
 
 class EDN_ArsenalEntry

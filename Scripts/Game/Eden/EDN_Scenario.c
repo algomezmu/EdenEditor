@@ -903,6 +903,7 @@ class EDN_Scenario
 
 		if (SCR_ChimeraCharacter.Cast(entity))
 			SetAI(entity, false);
+		TakeOwnership(entity);
 
 		if (REAL_DELETE && System.IsConsoleApp())
 		{
@@ -926,6 +927,18 @@ class EDN_Scenario
 	//------------------------------------------------------------------------------------------------
 	// DeleteRplEntity throws an unhandled exception on the dedicated server (player character), so it stays off.
 	protected static const bool REAL_DELETE = false;
+
+	//------------------------------------------------------------------------------------------------
+	// Server: a player who controlled the entity still owns it, and on his machine it would neither move nor go away.
+	static void TakeOwnership(IEntity entity)
+	{
+		if (!Replication.IsServer() || !entity)
+			return;
+
+		RplComponent rpl = RplComponent.Cast(entity.FindComponent(RplComponent));
+		if (rpl && !rpl.IsOwner())
+			rpl.GiveExt(RplIdentity.Local(), false);
+	}
 
 	//------------------------------------------------------------------------------------------------
 	// Dedicated server: the entity leaves the save and its group first, then it is deleted.
@@ -1110,6 +1123,20 @@ class EDN_Scenario
 			else
 				control.DeactivateAI();
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Another model for a prop: everything else about it stays.
+	static bool SetModel(EDN_Item item, string prefab, string label)
+	{
+		ResourceName resolved = Resolve(prefab);
+		if (!item || resolved.IsEmpty())
+			return false;
+
+		Despawn(item);
+		item.m_sPrefab = resolved;
+		item.m_sLabel = label;
+		return Spawn(item);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2433,6 +2460,11 @@ class EDN_Scenario
 			if (Spawn(item))
 				restored++;
 		}
+
+		// Soldiers that players left behind, for example the ones who died.
+		EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
+		if (mode && mode.IsSession())
+			GetGame().GetCallqueue().CallLater(LateClean, 2000, false);
 
 		string msg = string.Format("STOP: restored %1 of %2 objects.", restored, s_aItems.Count());
 		Print("[EDEN] " + msg, LogLevel.NORMAL);

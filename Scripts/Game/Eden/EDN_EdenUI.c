@@ -79,6 +79,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	// SOLDIERS window
 	protected bool m_bSoldiers;
 	protected int m_iSoldier;		// the chosen one
+	protected string m_sSoBoxModel;		// type of the next box
 	protected int m_iSoBox;			// box whose offer is being set, 0 = none
 	protected int m_iSoKind;		// list on the right: a kind of EDN_Gear, 99 = characters
 	protected int m_iSoPage;
@@ -387,6 +388,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 		EDN_Interact.SetUiRect(LEFT_W, RIGHT_W, TOP_H, BOTTOM_H);
 
+		EDN_Preview.CloseBox();
 		BuildTop();
 		if (m_bDialog)
 			BuildDialog();
@@ -791,10 +793,20 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 		float cx = w * 0.5;
 		if (EDN_Scenario.IsPlaying())
-			MakeButton(m_wRoot, "edn_stop", "STOP", cx - 155, 6, 150, bh);
+		{
+			// START pressed again goes back into the game; only STOP ends it.
+			EDN_EdenGameMode running = EDN_EdenGameMode.GetEden();
+			if (running && running.HasSoldierWaiting())
+				MakeButton(m_wRoot, "edn_start", "BACK TO SOLDIER", cx - 155, 6, 150, bh);
+			else
+				MakeButton(m_wRoot, "edn_start", "JOIN", cx - 155, 6, 150, bh);
+			MakeButton(m_wRoot, "edn_stop", "STOP", cx + 5, 6, 150, bh);
+		}
 		else
+		{
 			MakeButton(m_wRoot, "edn_start", "START", cx - 155, 6, 150, bh);
-		MakeButton(m_wRoot, "edn_join", "JOIN", cx + 5, 6, 150, bh);
+			MakeButton(m_wRoot, "edn_join", "JOIN", cx + 5, 6, 150, bh);
+		}
 		MakeButton(m_wRoot, "edn_playas", "PLAY AS", cx + 165, 6, 150, bh);
 		MakeButton(m_wRoot, "edn_cleanmap", "CLEAN MAP", cx + 325, 6, 130, bh);
 		MakeButton(m_wRoot, "edn_soldiers", "SOLDIERS", cx + 459, 6, 120, bh);
@@ -1028,7 +1040,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		MakeText(m_wRoot, "Drop a unit on a vehicle: sit inside", 12, y + 32, LEFT_W - 20, 16, 12, false, hint);
 		MakeText(m_wRoot, "Orange handle: rotate (Shift: 15 deg)", 12, y + 48, LEFT_W - 20, 16, 12, false, hint);
 		MakeText(m_wRoot, "Shift+click or MULTI: multi-select", 12, y + 64, LEFT_W - 20, 16, 12, false, hint);
-		MakeText(m_wRoot, "Right click: menu   Hold: look   Del: delete", 12, y + 80, LEFT_W - 20, 16, 12, false, hint);
+		MakeText(m_wRoot, "Right click: menu (in this list: go there)   Del: delete", 12, y + 80, LEFT_W - 20, 16, 12, false, hint);
 		MakeText(m_wRoot, "Ctrl+Z / Ctrl+Y: undo / redo   F: go to", 12, y + 96, LEFT_W - 20, 16, 12, false, hint);
 	}
 
@@ -2713,8 +2725,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (picture)
 			dw = 1560;
 		float dh = 790;
-		if (box)
-			dh = 836;
+		dh = 836;
 		float dx = (m_fW - dw) * 0.5;
 		float dy = Math.Max(TOP_H + 4, (m_fH - dh) * 0.5);
 		Color white = new Color(1, 1, 1, 1);
@@ -2729,10 +2740,17 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		MakeButton(host, "edn_so_close", "DONE", dx + dw - 116, dy + 4, 104, 28);
 
 		float top = dy + 46;
-		if (box)
+		MakeBlock(host, dx, dy + 36, dw, 44, new Color(0.17, 0.22, 0.17, 1));
+		string boxName = EDN_Palette.LabelOf(EDN_Palette.PathOf(BoxModel()));
+		MakeButton(host, "edn_so_kind_98", EDN_Lang.RAW + EDN_Lang.Tr("BOX:") + " " + boxName, dx + 16, dy + 43, 324, 30, 13, true);
+		if (!box)
 		{
-			MakeBlock(host, dx, dy + 36, dw, 44, new Color(0.17, 0.22, 0.17, 1));
-			MakeText(host, "WHAT THE PLAYERS FIND IN IT", dx + 16, dy + 43, 330, 30, 14, false, white);
+			MakeButton(host, "edn_so_boxput", "PLACE THIS BOX ON THE MAP", dx + 350, dy + 43, 266, 30, 13);
+			MakeText(host, "The players take the configured soldiers from it. Press BOX to choose another type.", dx + 640, dy + 43, dw - 656, 30, 13, false, dim);
+			top += 44;
+		}
+		else
+		{
 			MakeButton(host, "edn_so_all", "OFFER ALL", dx + 350, dy + 43, 130, 30, 13);
 			MakeButton(host, "edn_so_none", "OFFER NONE", dx + 486, dy + 43, 130, 30, 13);
 			MakeButton(host, "edn_so_use1", "TAKE THE EQUIPMENT: " + YesNo(box.m_iOfferUse & EDN_Boxes.EQUIP), dx + 640, dy + 43, 240, 30, 13);
@@ -2837,11 +2855,17 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		// 4. How he looks, and everything he has
 		if (soldier)
 			EDN_Model.Want(soldier);
+		float px = dx + 1152;
+		float pw = dw - 1152 - 16;
+		if (picture && m_iSoKind == 98 && !m_bSoFiles)
+		{
+			MakeBlock(host, px, top, pw, 392, new Color(0.08, 0.08, 0.08, 1));
+			EDN_Preview.ShowBox(host, px, top, pw, 392, EDN_Scenario.Resolve(BoxModel()));
+			return;
+		}
 		if (!picture || !soldier)
 			return;
 
-		float px = dx + 1152;
-		float pw = dw - 1152 - 16;
 		ItemPreviewWidget look = MakePicture(host, px, top, pw, 392);
 		if (EDN_Model.IsReady())
 			EDN_Model.Draw(look);
@@ -2890,22 +2914,68 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 	//------------------------------------------------------------------------------------------------
 	// 3. What can be chosen for the marked slot
+	// Model of the box: the one of the open box, or the one that is going to be placed.
+	protected string BoxModel()
+	{
+		EDN_Item box = EDN_Scenario.Find(m_iSoBox);
+		if (box)
+			return box.m_sPrefab;
+		if (m_sSoBoxModel.IsEmpty())
+			m_sSoBoxModel = "Prefabs/Props/Military/Arsenal/ArsenalBoxes/US/ArsenalBox_US.et";
+		return m_sSoBoxModel;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void FindBoxes(notnull array<int> found)
+	{
+		if (!m_sSoSearch.IsEmpty())
+		{
+			EDN_Palette.Search(m_sSoSearch, EDN_ECat.OBJECT, -1, string.Empty, 5000, found);
+			return;
+		}
+
+		string props = "Prefabs/Props/";
+		array<string> models = {
+			"Military/Arsenal/ArsenalBoxes/US/ArsenalBox_US.et", "Military/Arsenal/ArsenalBoxes/USSR/ArsenalBox_USSR.et",
+			"Military/Arsenal/ArsenalBoxes/FIA/ArsenalBox_FIA.et", "Military/SupplyBox/SupplyCrate/SupplyCrate_01/SupplyCrate_01_storage.et",
+			"Military/AmmoBoxes/EquipmentBoxStack/US/EquipmentBoxStack_US_01_V1.et", "Military/AmmoBoxes/EquipmentBoxStack/FIA/EquipmentBoxStack_FIA_01_V1.et",
+			"Crates/BoxWooden_01.et", "Crates/CrateWooden_01_plain.et", "Crates/CrateWooden_01_blue.et",
+			"Crates/Crate_01_green.et", "Crates/Crate_01_brown.et", "Crates/Crate_01_ivory.et", "Crates/Crate_01_white.et",
+			"Crates/Crate_01_yellow.et", "Crates/Crate_01_orange.et", "Crates/Crate_01_red.et",
+			"Industrial/Pallets/MarsBox_01_green.et", "Industrial/Pallets/MarsBox_01_blue.et", "Industrial/Pallets/MarsBox_01_white.et", "Industrial/Pallets/MarsBox_01_wood.et",
+			"Industrial/ToolBox_01/ToolBox_01_grey.et", "Industrial/ToolBox_01/ToolBox_01_red.et", "Industrial/ToolBox_02/ToolBox_02_lightblue.et",
+			"Furniture/Chest_01.et"
+		};
+		foreach (string model : models)
+		{
+			int index = EDN_Palette.IndexOf(props + model);
+			if (index >= 0)
+				found.Insert(index);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected void BuildSoldierChoices(Widget host, EDN_Soldier soldier, float x, float top, float w, float bottom)
 	{
 		m_wSoBusy = null;
-		if (!soldier)
+		if (!soldier && m_iSoKind != 98)
 			return;
 
 		Color dim = new Color(0.8, 0.8, 0.8, 1);
-		bool characters = m_iSoKind == 99;
+		bool boxes = m_iSoKind == 98;
+		bool characters = m_iSoKind == 99 || boxes;	// from the palette
 		string title = EDN_Gear.KindName(m_iSoKind);
 		if (characters)
 			title = EDN_Gear.KindName(EDN_Gear.CHARACTER);
+		if (boxes)
+			title = "TYPES OF BOX (search: any object)";
 		m_wSoEdit = MakeEdit(host, x, top, w, 28, m_sSoSearch, m_bSoFocus, "edn_ed_so");
 		m_bSoFocus = false;
 
 		array<int> found = {};
-		if (characters)
+		if (boxes)
+			FindBoxes(found);
+		else if (characters)
 			EDN_Palette.Search(m_sSoSearch, EDN_ECat.UNIT, -1, string.Empty, 5000, found);
 		else
 			EDN_Gear.Search(m_iSoKind, m_sSoSearch, found);
@@ -2936,6 +3006,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			{
 				line = EDN_Palette.GetLabel(found[at]);
 				from = SideTag(found[at]) + "  " + EDN_Palette.GetSource(found[at]);
+				if (boxes)
+					from = string.Empty;
 			}
 			else
 			{
@@ -3019,12 +3091,29 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				CloseSoldiers();
 				EDN_Interact.s_iArmed = palette;
 				EDN_Interact.s_iPlaceSoldier = soldier.m_iId;
+				EDN_Interact.s_bPlaceBox = false;
 				EDN_Interact.SetStatus("Placing " + soldier.m_sName + ": click the terrain. Hold Shift to place several.");
+			}
+		}
+		else if (name == "edn_so_boxput")
+		{
+			int boxIndex = EDN_Palette.IndexOf(EDN_Palette.PathOf(BoxModel()));
+			if (EDN_Soldiers.Count() == 0)
+				EDN_Interact.SetStatus("Make a soldier first (NEW): the box offers the configured soldiers.");
+			else if (boxIndex >= 0)
+			{
+				CloseSoldiers();
+				EDN_Interact.s_iArmed = boxIndex;
+				EDN_Interact.s_iPlaceSoldier = 0;
+				EDN_Interact.s_bPlaceBox = true;
+				EDN_Interact.SetStatus("Placing the box: click the terrain.");
 			}
 		}
 		else if (Is(name, "edn_so_sel_"))
 		{
 			m_iSoldier = Num(name, "edn_so_sel_");
+			if (m_iSoKind == 98)
+				m_iSoKind = EDN_Gear.WEAPON1;
 		}
 		else if (Is(name, "edn_so_off_") && box)
 		{
@@ -3128,6 +3217,17 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			if (name == "edn_so_bare")
 				soldier.m_aSlots[m_iSoKind] = EDN_Soldiers.NOTHING;
 			changed = true;
+		}
+		else if (Is(name, "edn_so_pick_") && m_iSoKind == 98)
+		{
+			string boxLabel;
+			string boxPrefab;
+			int boxCat;
+			int boxSide;
+			EDN_Palette.Get(Num(name, "edn_so_pick_"), boxLabel, boxPrefab, boxCat, boxSide);
+			m_sSoBoxModel = boxPrefab;
+			if (box && !EDN_Scenario.SetModel(box, boxPrefab, boxLabel))
+				EDN_Interact.SetStatus("Could not place " + boxLabel + " (see log).");
 		}
 		else if (Is(name, "edn_so_pick_") && soldier)
 		{
@@ -3300,6 +3400,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	//------------------------------------------------------------------------------------------------
 	protected Color GetBaseColor(string name)
 	{
+		if (name == "edn_playas" && EDN_Scenario.IsPlaying())
+			return new Color(0.18, 0.18, 0.18, 1);
 		Color blue = new Color(0.15, 0.40, 0.65, 1);
 		Color green = new Color(0.15, 0.55, 0.25, 1);
 
@@ -3452,6 +3554,19 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return true;
 		}
 
+		// Right click on a placed object of the list: the camera goes there.
+		if (button == 1 && (Is(name, "edn_sel_") || Is(name, "edn_gs_")))
+		{
+			EDN_Interact.s_bMenu = false;
+			if (Is(name, "edn_sel_"))
+				EDN_Scenario.SelectOnly(Num(name, "edn_sel_"));
+			else
+				EDN_Scenario.SelectGroup(Num(name, "edn_gs_"), false);
+			EDN_Interact.FocusSelection();
+			EDN_Interact.MarkDirty();
+			return true;
+		}
+
 		if (name == "edn_camup")
 			EDN_Interact.s_fCamVertical = 1;
 		else if (name == "edn_camdn")
@@ -3524,7 +3639,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return true;
 
 		if (button != 0)
-			return false;
+			return Is(name, "edn_sel_") || Is(name, "edn_gs_");
 
 		EDN_Item primary = EDN_Scenario.GetPrimary();
 
@@ -3700,6 +3815,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			int palIndex = Num(name, "edn_pal_");
 			EDN_Interact.s_iLinkSource = 0;
 			EDN_Interact.s_iPlaceSoldier = 0;
+			EDN_Interact.s_bPlaceBox = false;
 			if (EDN_Interact.s_iArmed == palIndex)
 			{
 				// Selecting the armed entry again deselects it.

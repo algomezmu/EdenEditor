@@ -411,6 +411,16 @@ class EDN_Lang
 		Add("independent present", "Independiente presente");
 		Add("independent", "independiente");
 		Add("any faction", "cualquier facción");
+		Add("BACK TO SOLDIER", "VOLVER AL SOLDADO");
+		Add("PLAY AS only works while editing: press STOP first, or play as your own soldier.", "JUGAR COMO solo funciona al editar: pulsa PARAR antes, o juega con tu propio soldado.");
+		Add("BOX:", "CAJA:");
+		Add("PLACE THIS BOX ON THE MAP", "COLOCAR ESTA CAJA EN EL MAPA");
+		Add("The players take the configured soldiers from it. Press BOX to choose another type.", "Los jugadores cogen de ella los soldados configurados. Pulsa CAJA para elegir otro tipo.");
+		Add("TYPES OF BOX (search: any object)", "TIPOS DE CAJA (buscar: cualquier objeto)");
+		Add("Make a soldier first (NEW): the box offers the configured soldiers.", "Crea antes un soldado (NUEVO): la caja ofrece los soldados configurados.");
+		Add("Placing the box: click the terrain.", "Colocando la caja: haz clic en el terreno.");
+		Add("It offers every configured soldier: right-click it to change that.", "Ofrece todos los soldados configurados: clic derecho en ella para cambiarlo.");
+		Add("Right click: menu (in this list: go there)   Del: delete", "Clic der.: menú (en esta lista: ir allí)   Supr: borrar");
 		Add("default", "predeterminado");
 		Add("custom", "personalizado");
 		Add("spawn point", "Punto de aparición");

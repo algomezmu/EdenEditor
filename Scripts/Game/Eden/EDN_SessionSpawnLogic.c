@@ -37,6 +37,19 @@ class EDN_SessionSpawnLogic : EDN_MissionSpawnLogic
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// The mission stopped: every connected player deploys again when it starts the next time.
+	void WaitAll_S()
+	{
+		array<int> ids = {};
+		GetGame().GetPlayerManager().GetPlayers(ids);
+		foreach (int id : ids)
+		{
+			if (m_aWaiting.Find(id) < 0)
+				m_aWaiting.Insert(id);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
 	void Deploy_S(int playerId)
 	{
 		DoSpawn_S(playerId);
