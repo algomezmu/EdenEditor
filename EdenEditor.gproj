@@ -1,0 +1,8 @@
+GameProject {
+ ID "EdenEditor"
+ GUID "5F3A1C2B9D7E4A60"
+ TITLE "Eden Editor"
+ Dependencies {
+  "58D0FB3206B6F859"
+ }
+}

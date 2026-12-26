@@ -1,0 +1,26 @@
+GenericEntity {
+ ID "5F3A1C2B9D7E4B01"
+ components {
+  ActionsManagerComponent "{5F3A1C2B9D7E4B02}" {
+   ActionContexts {
+    UserActionContext "{5F3A1C2B9D7E4B03}" {
+     ContextName "InteractionPoint"
+     Position PointInfo "{5F3A1C2B9D7E4B04}" {
+     }
+     Radius 2
+    }
+   }
+   additionalActions {
+    EDN_BoxAction "{5F3A1C2B9D7E4B05}" {
+     ParentContextList {
+      "InteractionPoint"
+     }
+     UIInfo UIInfo "{5F3A1C2B9D7E4B06}" {
+      Name "Configured soldiers"
+     }
+     VisibilityRange 4
+    }
+   }
+  }
+ }
+}
