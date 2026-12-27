@@ -406,7 +406,7 @@ class EDN_Scenario
 	static void SelectOnly(int id)
 	{
 		s_aSel.Clear();
-		if (id > 0)
+		if (id > 0 && EDN_Team.MayTake(id))
 			s_aSel.Insert(id);
 	}
 
@@ -416,8 +416,16 @@ class EDN_Scenario
 		int index = s_aSel.Find(id);
 		if (index >= 0)
 			s_aSel.RemoveOrdered(index);
-		else
+		else if (EDN_Team.MayTake(id))
 			s_aSel.Insert(id);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void Deselect(int id)
+	{
+		int index = s_aSel.Find(id);
+		if (index >= 0)
+			s_aSel.RemoveOrdered(index);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -449,7 +457,7 @@ class EDN_Scenario
 
 		foreach (EDN_Item item : s_aItems)
 		{
-			if (item.m_iGroup == group && s_aSel.Find(item.m_iId) < 0)
+			if (item.m_iGroup == group && s_aSel.Find(item.m_iId) < 0 && EDN_Team.MayTake(item.m_iId))
 				s_aSel.Insert(item.m_iId);
 		}
 	}
@@ -477,6 +485,17 @@ class EDN_Scenario
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// Editor on a client of a hosted game: the host has the real objects and they are seen here, also while editing.
+	static bool IsGuest()
+	{
+		if (Replication.IsServer())
+			return false;
+
+		EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
+		return mode && mode.IsSession() && !mode.IsDedicated();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected static bool Spawn(EDN_Item item)
 	{
 		// Triggers, effects and markers are pure data (drawn by the editor, evaluated while playing).
@@ -495,7 +514,7 @@ class EDN_Scenario
 		}
 
 		// The mission runs on the server: it makes the real one, a preview here would be a second copy.
-		if (s_bPlaying && !Replication.IsServer())
+		if (!Replication.IsServer() && (s_bPlaying || IsGuest()))
 			return true;
 
 		EntitySpawnParams params = new EntitySpawnParams();
@@ -734,7 +753,7 @@ class EDN_Scenario
 		// While the mission runs on a server there is no vehicle here: a copy far away tells which seats it has.
 		IEntity car = vehicle.m_Entity;
 		int taken = 0;
-		if (!car && s_bPlaying && !Replication.IsServer())
+		if (!car && !Replication.IsServer() && (s_bPlaying || IsGuest()))
 		{
 			Resource carRes = EDN_Names.Load(vehicle.m_sPrefab);
 			if (!carRes || !carRes.IsValid())
@@ -967,7 +986,9 @@ class EDN_Scenario
 		if (point && Replication.IsServer())
 			point.SetSpawnPointEnabled_S(false);
 
-		if (HasFixedSound(entity))
+		// A plain object that is only put away stays where it was on the machines of the other players.
+		bool shared = entity.ClassName() == "GenericEntity" && Replication.IsServer() && Replication.IsRunning() && entity.FindComponent(RplComponent);
+		if (shared || HasFixedSound(entity))
 		{
 			PersistenceSystem saves = PersistenceSystem.GetInstance();
 			if (saves)
@@ -2068,6 +2089,10 @@ class EDN_Scenario
 	// Returns how many leftovers were removed.
 	static int CleanWorld()
 	{
+		// What a guest sees belongs to the mission of the host.
+		if (IsGuest())
+			return 0;
+
 		s_aStale.Clear();
 		s_aKeep.Clear();
 		foreach (EDN_Item item : s_aItems)
@@ -2527,9 +2552,11 @@ class EDN_Scenario
 	{
 		s_aItems.Clear();
 		s_aSel.Clear();
+		EDN_Team.Reset();
 		EDN_Soldiers.Clear();
-		s_iNextId = 1;
-		s_iNextGroup = 1;
+		s_iNextId = EDN_Team.FirstNumber();
+		s_iNextGroup = EDN_Team.FirstNumber();
+		s_sName = string.Empty;
 		EDN_History.Reset();
 		s_aRuntime.Clear();
 		s_mPreview.Clear();
@@ -2569,6 +2596,7 @@ class EDN_Scenario
 
 		EDN_History.Commit();
 		s_bPlaying = true;
+		EDN_Live.s_iRun++;
 		EDN_Triggers.OnPlay();
 		EDN_Crew.OnPlay();
 		EDN_Orders.OnPlay();
@@ -2615,7 +2643,10 @@ class EDN_Scenario
 		if (!s_bPlaying)
 			return "Already editing.";
 
+		EDN_Live.Flush();
 		s_bPlaying = false;
+		if (Replication.IsServer())
+			EDN_Live.s_iRun++;
 		EDN_Triggers.OnStop();
 		EDN_Boxes.OnStop();
 		DeleteRuntimeGroups();
@@ -2675,6 +2706,7 @@ class EDN_Scenario
 			return;
 
 		s_bPlaying = false;
+		EDN_Live.s_iRun++;
 		EDN_Triggers.OnStop();
 		EDN_Boxes.OnStop();
 		s_mGate.Clear();
@@ -3363,6 +3395,7 @@ class EDN_Scenario
 
 		LoadLines(lines, name);
 		s_sName = CleanName(name);
+		EDN_Team.OwnName();
 		return true;
 	}
 
@@ -3412,6 +3445,7 @@ class EDN_Scenario
 		WriteIndex(names);
 
 		s_sName = name;
+		EDN_Team.OwnName();
 		string msg = string.Format("Saved %1 objects as \"%2\".", s_aItems.Count(), name);
 		Print("[EDEN] " + msg + " " + path, LogLevel.NORMAL);
 		return msg;
@@ -3541,6 +3575,7 @@ class EDN_Scenario
 
 		string result = LoadLines(lines, "\"" + name + "\"");
 		s_sName = name;
+		EDN_Team.OwnName();
 		return result;
 	}
 
@@ -3698,7 +3733,7 @@ class EDN_Scenario
 			item.m_iTarget = 0;
 			item.m_iGroup = 0;
 			if (s_bKeepIds && oldId > 0)
-				s_iNextId = Math.Max(s_iNextId, oldId + 1);
+				s_iNextId = EDN_Team.NextNumber(s_iNextId, oldId);
 			else
 				item.m_iId = s_iNextId++;
 
@@ -3711,7 +3746,7 @@ class EDN_Scenario
 						newGroup = oldGroup;
 					else
 						newGroup = s_iNextGroup;
-					s_iNextGroup = Math.Max(s_iNextGroup, newGroup + 1);
+					s_iNextGroup = EDN_Team.NextNumber(s_iNextGroup, newGroup);
 					groupMap.Insert(oldGroup, newGroup);
 				}
 				item.m_iGroup = newGroup;
@@ -3779,26 +3814,55 @@ class EDN_Scenario
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Changes while the mission runs (see EDN_Live)
+	// Changes of the undo list, of other editors and, on the server, of the editor (see EDN_Live and EDN_Team)
 	//------------------------------------------------------------------------------------------------
-	// Server: takes over what the editor changed. "removed" holds numbers, "lines" the new and changed objects.
-	static void Change(notnull array<int> removed, notnull array<string> lines)
+	// Only the objects in the list are touched. In a running mission they join it.
+	static void Merge(notnull array<ref EDN_Change> changes)
 	{
-		foreach (int gone : removed)
+		int gone = 0;
+		foreach (EDN_Change counted : changes)
 		{
-			if (gone < 0)
-				EDN_Soldiers.Drop(-gone);
+			if (counted.m_sAfter.IsEmpty())
+				gone++;
+		}
+
+		// Another mission was loaded: making everything again is much faster.
+		if (!s_bPlaying && gone > 30 && gone * 2 > s_aItems.Count())
+		{
+			EDN_Board board = new EDN_Board();
+			board.SetCurrent();
+			board.Apply(changes);
+			array<string> lines = {};
+			board.GetLines(lines);
+			Restore(lines);
+			return;
+		}
+
+		array<int> dressed = {};
+		foreach (EDN_Change removed : changes)
+		{
+			if (!removed.m_sAfter.IsEmpty())
+				continue;
+
+			if (removed.m_iId < 0)
+				EDN_Soldiers.Drop(-removed.m_iId);
 			else
-				RemoveItem(Find(gone));
+				RemoveItem(Find(removed.m_iId));
 		}
 
 		array<EDN_Item> changed = {};
-		foreach (string line : lines)
+		foreach (EDN_Change change : changes)
 		{
-			array<string> parts = {};
-			line.Split(";", parts, false);
-			if (EDN_Soldiers.Replace(parts))
+			if (change.m_sAfter.IsEmpty())
 				continue;
+
+			array<string> parts = {};
+			change.m_sAfter.Split(";", parts, false);
+			if (EDN_Soldiers.Replace(parts))
+			{
+				dressed.Insert(-change.m_iId);
+				continue;
+			}
 
 			ref EDN_Item wanted = new EDN_Item();
 			if (!ParseItem(parts, wanted) || wanted.m_iId <= 0)
@@ -3807,9 +3871,9 @@ class EDN_Scenario
 			EDN_Item item = Find(wanted.m_iId);
 			if (!item)
 			{
-				s_iNextId = Math.Max(s_iNextId, wanted.m_iId + 1);
-				s_iNextGroup = Math.Max(s_iNextGroup, wanted.m_iGroup + 1);
-				s_aItems.Insert(wanted);
+				s_iNextId = EDN_Team.NextNumber(s_iNextId, wanted.m_iId);
+				s_iNextGroup = EDN_Team.NextNumber(s_iNextGroup, wanted.m_iGroup);
+				InsertAfter(wanted, change.m_iPrevAfter);
 				if (!Spawn(wanted))
 					wanted.m_bMissing = true;
 				changed.Insert(wanted);
@@ -3818,11 +3882,83 @@ class EDN_Scenario
 			TakeOver(item, wanted);
 			changed.Insert(item);
 		}
+
+		// While editing, the units that are placed as a changed soldier show his new equipment.
+		if (!s_bPlaying && !dressed.IsEmpty())
+		{
+			foreach (EDN_Item unit : s_aItems)
+			{
+				if (unit.m_iClass > 0 && dressed.Find(unit.m_iClass) >= 0 && changed.Find(unit) < 0)
+					Rebuild(unit);
+			}
+		}
+
 		foreach (EDN_Item touched : changed)
 		{
 			JoinRun(touched);
 		}
-		RefreshRun();
+		if (s_bPlaying && Replication.IsServer())
+			RefreshRun();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// See EDN_Board.Prev for the meaning of "prev". The order is the one of the waypoints.
+	protected static void InsertAfter(EDN_Item item, int prev)
+	{
+		int at = -1;
+		if (prev < 0 || prev == EDN_Board.FIRST)
+			at = 0;
+		else if (prev > 0)
+		{
+			foreach (int i, EDN_Item other : s_aItems)
+			{
+				if (other.m_iId == prev)
+					at = i + 1;
+			}
+		}
+
+		if (at >= 0)
+			s_aItems.InsertAt(item, at);
+		else
+			s_aItems.Insert(item);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The same order as on the server.
+	static void Reorder(notnull array<int> order)
+	{
+		array<ref EDN_Item> sorted = {};
+		foreach (int id : order)
+		{
+			EDN_Item item = Find(id);
+			if (item)
+				sorted.Insert(item);
+		}
+		foreach (EDN_Item rest : s_aItems)
+		{
+			if (order.Find(rest.m_iId) < 0)
+				sorted.Insert(rest);
+		}
+		s_aItems.Clear();
+		foreach (EDN_Item kept : sorted)
+		{
+			s_aItems.Insert(kept);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// This editor got his own block of numbers.
+	static void UseNumbers()
+	{
+		s_iNextId = Math.Max(s_iNextId, EDN_Team.FirstNumber());
+		s_iNextGroup = Math.Max(s_iNextGroup, EDN_Team.FirstNumber());
+		EDN_Soldiers.UseNumbers();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void SetName(string name)
+	{
+		s_sName = name;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -3868,6 +4004,8 @@ class EDN_Scenario
 			other = true;
 		if (item.m_iGroup != wanted.m_iGroup)
 			item.m_Running = null;
+		if (!s_bPlaying && (item.m_bDead != wanted.m_bDead || item.m_iStance != wanted.m_iStance))
+			other = true;
 
 		// Somebody who died is not brought back by a change of his vehicle.
 		if (item.m_iCat == EDN_ECat.UNIT && item.m_iVehicle > 0 && !wanted.m_iVehicle && IsDestroyed(item))

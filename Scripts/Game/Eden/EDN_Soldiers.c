@@ -33,7 +33,7 @@ class EDN_Soldiers
 	static void Clear()
 	{
 		s_aList.Clear();
-		s_iNextId = 1;
+		s_iNextId = EDN_Team.FirstNumber();
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -230,7 +230,7 @@ class EDN_Soldiers
 			return true;
 
 		s_aList.Insert(soldier);
-		s_iNextId = Math.Max(s_iNextId, soldier.m_iId + 1);
+		s_iNextId = EDN_Team.NextNumber(s_iNextId, soldier.m_iId);
 		return true;
 	}
 
@@ -245,11 +245,23 @@ class EDN_Soldiers
 		if (!soldier)
 			return true;
 
-		int at = s_aList.Find(Find(soldier.m_iId));
-		if (at < 0)
+		// The same object stays in the list: the window of the soldiers may show it.
+		EDN_Soldier known = Find(soldier.m_iId);
+		if (!known)
 			return Load(parts);
-		s_aList[at] = soldier;
+		known.m_sName = soldier.m_sName;
+		known.m_iSide = soldier.m_iSide;
+		known.m_sBase = soldier.m_sBase;
+		known.m_aSlots.Copy(soldier.m_aSlots);
+		known.m_aExtra.Copy(soldier.m_aExtra);
+		known.m_aExtraQty.Copy(soldier.m_aExtraQty);
 		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void UseNumbers()
+	{
+		s_iNextId = Math.Max(s_iNextId, EDN_Team.FirstNumber());
 	}
 
 	//------------------------------------------------------------------------------------------------

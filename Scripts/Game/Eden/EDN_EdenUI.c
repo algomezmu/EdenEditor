@@ -79,6 +79,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	// SOLDIERS window
 	protected bool m_bSoldiers;
 	protected bool m_bLeave;		// "leave the game?" is open
+	protected bool m_bTeam;			// the window with the editors is open
+	protected int m_iTeamPlayers;
+	protected int m_iDownTick;		// a mouse button is down since then
+	protected int m_iClearTick;		// NEW was pressed once
 	protected bool m_bSoTurn;		// the mouse turns the soldier of the picture
 	protected bool m_bSoMods;		// the list of mods is open
 	protected string m_sSoSource;	// only equipment of this mod
@@ -156,7 +160,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (!s_Instance)
 			return false;
 
-		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave)
+		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave || s_Instance.m_bTeam)
 			return true;
 
 		return s_Instance.IsTyping();
@@ -233,8 +237,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		s_Instance.PollBars();
 		s_Instance.PollSoldiers();
 		s_Instance.UpdatePreview();
-		EDN_History.Update();
 		EDN_Live.Update();
+		s_Instance.PollTeam();
 
 		// START / STOP / end of the scenario change the top bar.
 		bool playing = EDN_Scenario.IsPlaying();
@@ -244,9 +248,12 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			EDN_Interact.MarkDirty();
 		}
 
+		// The change of another editor must not take away the button that is being pressed.
+		if (s_Instance.m_iDownTick != 0 && System.GetTickCount() - s_Instance.m_iDownTick < 1500)
+			return;
+
 		if (EDN_Interact.ConsumeDirty())
 		{
-			EDN_History.Touch();
 			EDN_Live.Touch();
 			s_Instance.RebuildAll();
 		}
@@ -260,7 +267,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (!s_Instance || !s_Instance.m_wRoot)
 			return false;
 
-		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave)
+		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave || s_Instance.m_bTeam)
 			return true;
 
 		return s_Instance.WhichPanel() != 0;
@@ -293,7 +300,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (wheel > 0)
 			step = -3;
 
-		if (m_iWin > 0 || m_bLeave)
+		if (m_iWin > 0 || m_bLeave || m_bTeam)
 			return;
 
 		if (m_bSoldiers)
@@ -408,6 +415,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			BuildSoldiers();
 		if (m_bLeave)
 			BuildLeave();
+		if (m_bTeam)
+			BuildTeam();
 		BuildLeft();
 		BuildRight();
 		BuildBottom();
@@ -838,7 +847,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		}
 		MakeButton(m_wRoot, "edn_playas", "PLAY AS", cx + 165, 6, 150, bh);
 		MakeButton(m_wRoot, "edn_cleanmap", "CLEAN MAP", cx + 325, 6, 130, bh);
-		MakeButton(m_wRoot, "edn_soldiers", "SOLDIERS", cx + 459, 6, 120, bh);
+		MakeButton(m_wRoot, "edn_soldiers", "SOLDIERS", cx + 459, 6, 100, bh);
+		EDN_EdenGameMode team = EDN_EdenGameMode.GetEden();
+		if (team && team.IsSession())
+			MakeButton(m_wRoot, "edn_team", string.Format("EDITORS (%1)", EDN_Team.PeerCount() + 1), cx + 563, 6, 112, bh, 14);
 
 		string state = "EDITING";
 		if (EDN_Scenario.IsPlaying())
@@ -1807,6 +1819,126 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// Who edits the mission. The host of a game decides which players may; on a dedicated server the admins do.
+	protected void BuildTeam()
+	{
+		EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
+		if (!mode)
+			return;
+
+		bool host = Replication.IsServer();
+		array<int> ids = {};
+		array<string> names = {};
+		if (host)
+		{
+			PlayerManager manager = GetGame().GetPlayerManager();
+			array<int> players = {};
+			manager.GetPlayers(players);
+			m_iTeamPlayers = players.Count();
+			foreach (int playerId : players)
+			{
+				if (mode.IsAdminPlayer(playerId))
+					continue;
+				ids.Insert(playerId);
+				names.Insert(manager.GetPlayerName(playerId));
+			}
+		}
+		else
+		{
+			for (int i = 0; i < EDN_Team.PeerCount(); i++)
+			{
+				ids.Insert(EDN_Team.GetPeer(i).m_iPlayer);
+				names.Insert(EDN_Team.GetPeer(i).m_sName);
+			}
+		}
+
+		Widget panel = MakeWindowHost("edn_tm_block", 0.45);
+		int shown = Math.ClampInt(ids.Count(), 1, 12);
+		float dw = 640;
+		float dh = 170 + shown * 34;
+		float dx = (m_fW - dw) * 0.5;
+		float dy = (m_fH - dh) * 0.5;
+		Color white = new Color(1, 1, 1, 1);
+		MakeBlock(panel, dx, dy, dw, dh, new Color(0.14, 0.14, 0.14, 1));
+		MakeBlock(panel, dx, dy, dw, 36, new Color(0.20, 0.20, 0.20, 1));
+		MakeText(panel, "EDITORS", dx + 16, dy, dw - 32, 36, 18, false, white);
+		string help = "The admins of the server edit the mission together.";
+		if (host)
+			help = "Choose which players may edit the mission with you.";
+		MakeText(panel, help, dx + 16, dy + 46, dw - 32, 24, 15, false, white);
+		MakeText(panel, "What somebody has selected cannot be changed by the others.", dx + 16, dy + 70, dw - 32, 24, 14, false, new Color(0.75, 0.75, 0.75, 1));
+
+		float y = dy + 106;
+		if (ids.IsEmpty())
+			MakeText(panel, "Nobody else is here.", dx + 16, y, dw - 32, 28, 15, false, new Color(0.75, 0.75, 0.75, 1));
+		for (int k = 0; k < ids.Count() && k < 12; k++)
+		{
+			int id = ids[k];
+			EDN_Peer peer = null;
+			for (int p = 0; p < EDN_Team.PeerCount(); p++)
+			{
+				if (EDN_Team.GetPeer(p).m_iPlayer == id)
+					peer = EDN_Team.GetPeer(p);
+			}
+
+			string state = "ONLY PLAYS";
+			if (peer && peer.m_bPlays)
+				state = "EDITOR, IN THE GAME";
+			else if (peer)
+				state = "EDITING";
+			MakeText(panel, EDN_Lang.RAW + names[k], dx + 16, y, 190, 28, 15, false, white);
+			MakeText(panel, state, dx + 212, y, 160, 28, 14, false, new Color(0.75, 0.85, 1, 1));
+			if (host)
+			{
+				string may = "CAN EDIT: NO";
+				if (EDN_Team.IsAllowed(id))
+					may = "CAN EDIT: YES";
+				MakeButton(panel, "edn_tm_may_" + id.ToString(), may, dx + 376, y, 150, 28, 14);
+			}
+			if (peer && !peer.m_bPlays)
+				MakeButton(panel, "edn_tm_go_" + id.ToString(), "GO TO", dx + 534, y, 90, 28, 14);
+			y += 34;
+		}
+		MakeButton(panel, "edn_tm_close", "DONE", dx + dw - 136, dy + dh - 48, 120, 34, 15);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected bool OnTeamClick(string name)
+	{
+		if (name == "edn_tm_block")
+			return true;
+
+		if (Is(name, "edn_tm_may_"))
+		{
+			int playerId = Num(name, "edn_tm_may_");
+			EDN_Team.Allow(playerId, !EDN_Team.IsAllowed(playerId));
+		}
+		else if (Is(name, "edn_tm_go_"))
+		{
+			int wanted = Num(name, "edn_tm_go_");
+			EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
+			for (int i = 0; i < EDN_Team.PeerCount(); i++)
+			{
+				if (mode && EDN_Team.GetPeer(i).m_iPlayer == wanted)
+					mode.FocusCamera(EDN_Team.GetPeer(i).m_vCam, 14);
+			}
+			m_bTeam = false;
+		}
+		else
+			m_bTeam = false;
+		EDN_Interact.MarkDirty();
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Players come and go while the window is open.
+	protected void PollTeam()
+	{
+		if (m_bTeam && Replication.IsServer() && GetGame().GetPlayerManager().GetPlayerCount() != m_iTeamPlayers)
+			EDN_Interact.MarkDirty();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// Missions dialog: type a name + SAVE (asks before overwriting), or pick a saved mission to LOAD / DELETE.
 	//------------------------------------------------------------------------------------------------
 	protected void OpenDialog()
@@ -2031,6 +2163,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			else if (EDN_Scenario.IsPlaying())
 			{
 				m_sDlgMsg = "Stop the test first (it is running).";
+			}
+			else if (EDN_Team.PeerCount() > 0 && m_sDlgConfirm != "load:" + target)
+			{
+				m_sDlgConfirm = "load:" + target;
+				m_sDlgMsg = "Somebody else is editing too: press LOAD again to change the mission for everybody.";
 			}
 			else
 			{
@@ -3770,6 +3907,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	//------------------------------------------------------------------------------------------------
 	override bool OnMouseButtonDown(Widget w, int x, int y, int button)
 	{
+		m_iDownTick = System.GetTickCount();
 		string name = w.GetName();
 		if (name == "edn_view")
 		{
@@ -3826,6 +3964,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	{
 		string name = w.GetName();
 		m_iBarDrag = 0;
+		m_iDownTick = 0;
 		m_bSoTurn = false;
 		if (name == "edn_view")
 		{
@@ -3848,8 +3987,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	override bool OnClick(Widget w, int x, int y, int button)
 	{
 		string name = w.GetName();
+		m_iDownTick = 0;
 		if (Is(name, "edn_dlg_"))
 			return OnDialogClick(name);
+		if (Is(name, "edn_tm_"))
+			return OnTeamClick(name);
 		if (Is(name, "edn_win_"))
 			return OnWindowClick(name);
 		if (Is(name, "edn_so_"))
@@ -3918,6 +4060,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return true;
 		}
 
+		if (name == "edn_team")
+		{
+			m_bTeam = true;
+			EDN_Interact.s_bMenu = false;
+			EDN_Interact.MarkDirty();
+			return true;
+		}
+
 		if (name == "edn_cleanmap")
 		{
 			EDN_EdenGameMode cleanMode = EDN_EdenGameMode.GetEden();
@@ -3951,10 +4101,17 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return true;
 		}
 
+		if (name == "edn_clear" && EDN_Team.PeerCount() > 0 && System.GetTickCount() - m_iClearTick > 6000)
+		{
+			m_iClearTick = System.GetTickCount();
+			EDN_Interact.SetStatus("Somebody else is editing too: press NEW again to empty the mission for everybody.");
+			return true;
+		}
+
 		if (name == "edn_save")
 		{
 			string current = EDN_Scenario.GetName();
-			if (current.IsEmpty())
+			if (current.IsEmpty() || EDN_Team.HasForeignName())
 				OpenDialog();
 			else
 				EDN_Interact.SetStatus(EDN_Scenario.SaveAs(current));

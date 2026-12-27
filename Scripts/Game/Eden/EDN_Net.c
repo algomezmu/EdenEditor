@@ -3,18 +3,17 @@
 enum EDN_ECmd
 {
 	HELLO,		// the editor started on this client
-	BEGIN,		// start of the scenario text
-	DATA,		// a chunk of the scenario text
 	START,
 	STOP,
 	JOIN,		// play as a normal player (starts the mission when needed)
 	LEAVE,		// back from JOIN to the editor
-	PLAYAS,		// take over the unit with item index "arg"
+	PLAYAS,		// take over the unit with item number "arg"
 	EXITPLAY,	// back from PLAY AS to the editor
 	CLEAN,		// remove what is left on the map (units of old runs, saved by the server)
-	LOOK,		// where the editor camera is while the mission runs
-	CHANGE,		// a chunk of what the editor changed while the mission runs
-	CHANGED,	// all of it was sent
+	LOOK,		// where the editor camera is and what is selected
+	CHANGE,		// a chunk of what the editor changed
+	CHANGED,	// all of change number "arg" was sent
+	NAME,		// name of the mission
 	FIRE,		// fires the effect with number "arg" now
 	CLEARFX		// removes the smoke and what the effects left
 }
@@ -198,16 +197,28 @@ modded class SCR_PlayerController
 	}
 
 	// Server -> the editor client: what the mission is doing (see EDN_EdenGameMode.OnServerState).
-	void EDN_Reply(int state, string text)
+	void EDN_Reply(int state, int run, string text)
 	{
-		Rpc(EDN_RpcState, state, text);
+		Rpc(EDN_RpcState, state, run, text);
 	}
 
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
-	protected void EDN_RpcState(int state, string text)
+	protected void EDN_RpcState(int state, int run, string text)
 	{
 		EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
 		if (mode)
-			mode.OnServerState(state, text);
+			mode.OnServerState(state, run, text);
+	}
+
+	// Server -> an editor client: the mission and the other editors (see EDN_Team).
+	void EDN_Tell(int kind, int arg, string text)
+	{
+		Rpc(EDN_RpcTell, kind, arg, text);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void EDN_RpcTell(int kind, int arg, string text)
+	{
+		EDN_Team.Hear(kind, arg, text);
 	}
 }

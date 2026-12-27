@@ -1,24 +1,44 @@
-// Editing while the mission runs. The scenario as text (the lines of the saves) is compared with what the running
-// mission knows, and only the lines that differ are handed over: added, changed and deleted objects. That way every
-// button of the editor works during the mission without knowing about it.
+// Finds out what the editor changed. The scenario as text (the lines of the saves) is compared with what it was, and only
+// the lines that differ are handed on: to the undo list, to the running mission and to the other editors. That way every
+// button of the editor works without knowing about any of them.
 //
-// Hosted game: the objects are already changed, they only have to join the run. Dedicated server: the lines are sent.
-// The other way round the server tells where the units have got to, so that the markers follow them.
+// Hosted game: the objects are already changed, they only have to join the run. Editor on another machine: the lines are
+// sent to the server (see EDN_Team). The other way round the server tells where the units have got to, so that the markers
+// follow them.
 
 class EDN_Live
 {
 	protected static const int QUIET_MS = 300;
 	protected static const int CHUNK = 600;
 
-	protected static ref map<int, string> s_mKnown = new map<int, string>();	// soldiers have negative numbers
-	protected static ref map<int, string> s_mPlaces = new map<int, string>();	// server: what the editor was told last
-	protected static bool s_bReady;
+	static int s_iRun;		// goes up with every START and STOP: a change that arrives late is recognised by it
+
+	protected static ref EDN_Board s_Known = new EDN_Board();
+	protected static ref map<int, int> s_mWaiting = new map<int, int>();	// own changes that the server has not confirmed
+	protected static ref map<int, string> s_mPlaces = new map<int, string>();	// server: what the editors were told last
+	protected static int s_iSequence;
 	protected static bool s_bPending;
 	protected static int s_iTouched;
 	protected static float s_fPlaces;
-	protected static string s_sRx;
 
 	//------------------------------------------------------------------------------------------------
+	static void Reset()
+	{
+		s_Known.Clear();
+		s_mWaiting.Clear();
+		s_mPlaces.Clear();
+		s_iSequence = 0;
+		s_bPending = false;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static EDN_Board Known()
+	{
+		return s_Known;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Something may have changed: it is looked at once the user is done with the action.
 	static void Touch()
 	{
 		s_bPending = true;
@@ -26,123 +46,69 @@ class EDN_Live
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected static void Read(notnull map<int, string> state)
-	{
-		array<string> lines = {};
-		EDN_Scenario.GetLines(lines);
-		foreach (string line : lines)
-		{
-			array<string> parts = {};
-			line.Split(";", parts, false);
-			if (parts.Count() < 2)
-				continue;
-			if (parts[0] == "SOLDIER")
-				state.Set(-parts[1].ToInt(), line);
-			else
-				state.Set(parts[0].ToInt(), line);
-		}
-	}
-
-	//------------------------------------------------------------------------------------------------
 	// Editor, every frame.
 	static void Update()
 	{
-		if (!EDN_Scenario.IsPlaying())
-		{
-			s_bReady = false;
-			return;
-		}
-
-		// What was placed until now is what the mission started with.
-		if (!s_bReady)
-		{
-			s_bReady = true;
-			s_bPending = false;
-			s_mKnown.Clear();
-			Read(s_mKnown);
-			return;
-		}
-
 		if (!s_bPending || EDN_Interact.IsDragging() || System.GetTickCount() - s_iTouched < QUIET_MS)
 			return;
 
-		s_bPending = false;
-		Compare();
+		Flush();
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected static void Compare()
+	static void Flush()
 	{
-		map<int, string> now = new map<int, string>();
-		Read(now);
+		Compare(true);
+	}
 
-		array<int> removed = {};
-		array<int> changed = {};
-		foreach (int id, string line : s_mKnown)
-		{
-			if (!now.Contains(id))
-				removed.Insert(id);
-		}
-		// In the order of the scenario: a waypoint comes after its unit.
-		array<string> lines = {};
-		EDN_Scenario.GetLines(lines);
-		array<string> sent = {};
-		foreach (string text : lines)
-		{
-			array<string> parts = {};
-			text.Split(";", parts, false);
-			int number;
-			if (parts.Count() < 2)
-				continue;
-			if (parts[0] == "SOLDIER")
-				number = -parts[1].ToInt();
-			else
-				number = parts[0].ToInt();
-
-			string before;
-			if (s_mKnown.Find(number, before) && before == text)
-				continue;
-			changed.Insert(number);
-			sent.Insert(text);
-		}
-		if (removed.IsEmpty() && changed.IsEmpty())
+	//------------------------------------------------------------------------------------------------
+	protected static void Compare(bool keep)
+	{
+		s_bPending = false;
+		EDN_Board now = new EDN_Board();
+		now.SetCurrent();
+		array<ref EDN_Change> changes = {};
+		EDN_Board.Diff(s_Known, now, changes);
+		if (changes.IsEmpty())
 			return;
+
+		s_Known.Copy(now);
+		if (keep)
+			EDN_History.Add(changes);
 
 		if (Replication.IsServer())
 		{
-			foreach (int own : changed)
+			if (EDN_Scenario.IsPlaying())
 			{
-				string old;
-				s_mKnown.Find(own, old);
-				if (own > 0)
-					EDN_Scenario.ChangeHere(EDN_Scenario.Find(own), old);
+				foreach (EDN_Change own : changes)
+				{
+					if (own.m_iId > 0 && !own.m_sAfter.IsEmpty())
+						EDN_Scenario.ChangeHere(EDN_Scenario.Find(own.m_iId), own.m_sBefore);
+				}
+				EDN_Scenario.RefreshRun();
 			}
-			EDN_Scenario.RefreshRun();
+			EDN_Team.Relay(changes, null);
 		}
 		else
-			Send(removed, sent);
+			Send(changes);
 
-		s_mKnown.Copy(now);
-		Print(string.Format("[EDEN] Live: %1 changed, %2 removed", changed.Count(), removed.Count()), LogLevel.NORMAL);
+		Print(string.Format("[EDEN] Live: %1 changed", changes.Count()), LogLevel.NORMAL);
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected static void Send(notnull array<int> removed, notnull array<string> lines)
+	protected static void Send(notnull array<ref EDN_Change> changes)
 	{
 		SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerController());
 		if (!pc)
 			return;
 
-		string text = "-";
-		foreach (int id : removed)
+		s_iSequence++;
+		foreach (EDN_Change change : changes)
 		{
-			text += id.ToString() + ",";
-		}
-		foreach (string line : lines)
-		{
-			text += "\n" + line;
+			s_mWaiting.Set(change.m_iId, s_iSequence);
 		}
 
+		string text = EDN_Board.Pack(s_iRun, changes);
 		int length = text.Length();
 		int pos = 0;
 		while (pos < length)
@@ -151,58 +117,109 @@ class EDN_Live
 			pc.EDN_Send(EDN_ECmd.CHANGE, 0, text.Substring(pos, cut - pos));
 			pos = cut;
 		}
-		pc.EDN_Send(EDN_ECmd.CHANGED, 0, string.Empty);
+		pc.EDN_Send(EDN_ECmd.CHANGED, s_iSequence, string.Empty);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The server has everything up to this number.
+	static void Confirm(int sequence)
+	{
+		array<int> done = {};
+		foreach (int id, int number : s_mWaiting)
+		{
+			if (number <= sequence)
+				done.Insert(id);
+		}
+		foreach (int id : done)
+		{
+			s_mWaiting.Remove(id);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Undo / redo: changes the objects and hands it on, without making a new step.
+	static void ApplyOwn(notnull array<ref EDN_Change> changes)
+	{
+		if (changes.IsEmpty())
+			return;
+
+		EDN_Scenario.Merge(changes);
+		Compare(false);
+		EDN_Interact.MarkDirty();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Changes of another editor. What this editor changed in the meantime wins: the server receives it later.
+	static void ApplyOther(notnull array<ref EDN_Change> changes)
+	{
+		if (!EDN_Interact.IsDragging())
+			Flush();
+
+		array<ref EDN_Change> todo = {};
+		foreach (EDN_Change change : changes)
+		{
+			if (!s_mWaiting.Contains(change.m_iId))
+				todo.Insert(change);
+		}
+		if (todo.IsEmpty())
+			return;
+
+		EDN_Scenario.Merge(todo);
+
+		// Only what the other one changed counts as known: the rest is found by the next look.
+		EDN_Board now = new EDN_Board();
+		now.SetCurrent();
+		foreach (EDN_Change done : todo)
+		{
+			s_Known.Put(done.m_iId, now.Line(done.m_iId), done.m_iPrevAfter);
+		}
+		EDN_Interact.MarkDirty();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The whole mission as the server has it.
+	static void ApplyAll(string text)
+	{
+		if (!EDN_Interact.IsDragging())
+			Flush();
+
+		EDN_Board now = new EDN_Board();
+		now.SetCurrent();
+		EDN_Board wanted = new EDN_Board();
+		wanted.SetText(text);
+		array<ref EDN_Change> changes = {};
+		EDN_Board.Diff(now, wanted, changes);
+		ApplyOther(changes);
+		EDN_Scenario.Reorder(wanted.m_aOrder);
+		Print(string.Format("[EDEN] Team: the server has %1 lines, %2 were different here", wanted.m_aOrder.Count(), changes.Count()), LogLevel.NORMAL);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// What is on screen now is what everybody knows.
+	static void Adopt()
+	{
+		s_bPending = false;
+		s_Known.SetCurrent();
 	}
 
 	//------------------------------------------------------------------------------------------------
 	// Server
 	//------------------------------------------------------------------------------------------------
-	static void Receive(string text)
+	static void ForgetPlaces()
 	{
-		s_sRx += text;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	static void Drop()
-	{
-		s_sRx = string.Empty;
 		s_mPlaces.Clear();
+		s_fPlaces = 1;
 	}
 
 	//------------------------------------------------------------------------------------------------
-	static void Apply()
-	{
-		array<string> lines = {};
-		s_sRx.Split("\n", lines, true);
-		s_sRx = string.Empty;
-		if (lines.IsEmpty() || !EDN_Scenario.IsPlaying())
-			return;
-
-		array<int> removed = {};
-		array<string> numbers = {};
-		lines[0].Substring(1, lines[0].Length() - 1).Split(",", numbers, true);
-		foreach (string number : numbers)
-		{
-			removed.Insert(number.ToInt());
-		}
-		lines.RemoveOrdered(0);
-		EDN_Scenario.Change(removed, lines);
-		Print(string.Format("[EDEN] Live: %1 changed, %2 removed by the editor", lines.Count(), removed.Count()), LogLevel.NORMAL);
-	}
-
-	//------------------------------------------------------------------------------------------------
-	// Tells the editor where units and vehicles are, only those that moved. "id,x,y,z,dead,"
-	static void SendPlaces(float timeSlice, int playerId)
+	// Tells the editors where units and vehicles are, only those that moved. "id,x,y,z,dead,"
+	static void SendPlaces(float timeSlice)
 	{
 		s_fPlaces += timeSlice;
 		if (s_fPlaces < 1)
 			return;
 
 		s_fPlaces = 0;
-		SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(playerId));
-		if (!pc)
-			return;
-
 		string text;
 		for (int i = 0; i < EDN_Scenario.Count(); i++)
 		{
@@ -223,12 +240,12 @@ class EDN_Live
 			text += place;
 			if (text.Length() > CHUNK)
 			{
-				pc.EDN_SendPlaces(text);
+				EDN_Team.SendPlaces(text);
 				text = string.Empty;
 			}
 		}
 		if (!text.IsEmpty())
-			pc.EDN_SendPlaces(text);
+			EDN_Team.SendPlaces(text);
 	}
 
 	//------------------------------------------------------------------------------------------------

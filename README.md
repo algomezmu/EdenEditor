@@ -1,4 +1,35 @@
-# Eden Editor - quick guide
+# Eden Editor
+
+A mission editor inside the game for Arma Reforger, inspired by the Arma 3 Eden Editor. Build a mission, press START and play it with friends.
+
+**Features**
+
+- Units, groups, vehicles, objects, waypoints, triggers, effects and markers.
+- Search with previews, favourites and a filter by mod. Objects of other loaded mods appear too.
+- Vehicle crews that stay inside or get out, by order or by trigger.
+- Custom soldiers: choose their equipment and offer them to players in a box.
+- Live editing while the mission runs. STOP returns to how it was at the start.
+- Several editors at the same time.
+- PLAY AS: try any unit you placed.
+- Save, load and share missions. Sample mission included.
+- English and Spanish.
+
+**How to start**
+
+1. Start the "Eden Editor" scenario.
+2. Place a spawn point (SYSTEMS tab) and build your mission.
+3. Press START to play and STOP to edit again.
+
+**Multiplayer**
+
+- Hosted game: the host edits and chooses who else can (EDITORS button).
+- Dedicated server: logged in admins edit.
+
+**License:** [Arma Public License (APL)](https://www.bohemia.net/community/licenses/arma-public-license). You may modify and share this mod if you credit the author. Selling it or any other commercial use is not allowed. See [LICENSE](LICENSE).
+
+Unofficial fan project, not affiliated with Bohemia Interactive.
+
+# Quick guide
 
 In-game mission editor for Arma Reforger. Players download the mod from the Workshop, host the scenario **Eden Editor**, and the host edits, tests and plays the mission from inside the game. The Workbench is only needed by the author, once, to publish the mod.
 
@@ -12,7 +43,7 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
 
 1. In the game, open **Workshop**, download and enable "Eden Editor".
 2. Go to **Scenarios**, pick **Eden Editor**, and choose **Host** (set player count and password if you want).
-3. You are the admin: only the host sees the editor. Place units, vehicles, objects, triggers, effects and markers from the right panel.
+3. You are the admin: only the host, and the players he allows (section 11), see the editor. Place units, vehicles, objects, triggers, effects and markers from the right panel.
    - Place at least one **spawn point** (SYSTEMS tab), otherwise players cannot join.
 4. **SAVE** stores the mission under a name; **MISSIONS** loads, overwrites or deletes saves; **NEW** starts an empty one. **EXIT** (left end of the top bar) leaves the game.
    - Missions are stored in the host's profile folder (`EdenScenarios`), so they stay on your PC.
@@ -115,8 +146,19 @@ Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection, Delete remove. Eve
 4. While the mission runs, the units you see are the server's; your own preview is put away until STOP.
 5. **CLEAN MAP** (top bar) removes what old runs left on the server's map (units, groups, waypoints, effects, vehicles). The server also does it once, 20 seconds after it starts, because it saves and reloads the world.
 
+## 11. Editing with several people
+
+- **Dedicated server:** every logged in admin edits the same mission. The server keeps it, so who comes in later gets it, and it is still there after a lost connection. It is lost when the server restarts: SAVE it.
+- **Hosted game:** press **EDITORS** in the top bar and switch **CAN EDIT** on for the players that may edit with you.
+- Everybody sees the changes of the others, while editing and during the mission. The name and the camera of the others are drawn in the world, and GO TO in the EDITORS window takes you there.
+- What somebody has selected has a ring with his name. The others cannot select, move or delete it until he lets go, or does nothing for two minutes.
+- UNDO and REDO only touch your own changes. What somebody else changed after you stays as it is.
+- START, STOP, NEW and LOAD count for everybody. NEW and LOAD ask first when somebody else is editing. JOIN and PLAY AS are only for you.
+- SAVE writes the file on your own computer.
+
 ## Verified and not verified
 
+- Several editors, 2026-12-27: tested as host, with a dedicated server and as a guest, with one real client at a time and a simulated second editor. Two real computers at the same time were not tested.
 - Verified in Workbench (single player host): editor opens, SAVE/MISSIONS/START/STOP buttons, JOIN spawns the host as a soldier on the spawn point.
 - Verified on 2026-12-26 with automatic tests in the game (single player host): crews when moving, saving, loading and in combat, the four CREW settings, the trigger that lets soldiers out, a squad of nine in a truck, the list with the Rally DLC and with a test mod, undo and redo, and the interface in both languages.
 - Verified on 2026-12-26 on one PC with the official dedicated server program and one player at a time: editing as an admin, START, JOIN and STOP, all 195 vehicles of the list at once, crews, soldiers that get out and units that get in by trigger, boxes with configured soldiers (equipment and joining), and a normal player who joins a mission that is already running.

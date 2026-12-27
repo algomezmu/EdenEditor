@@ -1088,6 +1088,8 @@ class EDN_Interact
 			}
 		}
 
+		EDN_Team.Draw();
+
 		EDN_Item primary = EDN_Scenario.GetPrimary();
 		if (!primary)
 		{

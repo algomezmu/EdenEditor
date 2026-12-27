@@ -198,6 +198,25 @@ class EDN_Lang
 	protected static void BuildTable()
 	{
 		// Whole sentences first: the single words below would translate parts of them.
+		Add("%1 is editing too.", "%1 también está editando.");
+		Add("%1 stopped editing.", "%1 ha dejado de editar.");
+		Add("%1 started the mission.", "%1 ha iniciado la misión.");
+		Add("%1 stopped the mission.", "%1 ha parado la misión.");
+		Add("%1 is working on that object.", "%1 está trabajando con ese objeto.");
+		Add("undone, except what somebody else changed after you.", "Deshecho, salvo lo que otra persona cambió después.");
+		Add("redone, except what somebody else changed.", "Rehecho, salvo lo que otra persona ha cambiado.");
+		Add("another editor is trying a unit: wait, or press stop.", "Otro editor está probando una unidad: espera o pulsa PARAR.");
+		Add("you are not an editor any more.", "Ya no eres editor.");
+		Add("you can edit the mission now: double-press backspace to open the editor.", "Ya puedes editar la misión: pulsa RETROCESO dos veces para abrir el editor.");
+		Add("somebody else is editing too: press new again to empty the mission for everybody.", "Hay otra persona editando: pulsa NUEVO otra vez para vaciar la misión para todos.");
+		Add("somebody else is editing too: press load again to change the mission for everybody.", "Hay otra persona editando: pulsa CARGAR otra vez para cambiar la misión para todos.");
+		Add("the admins of the server edit the mission together.", "Los administradores del servidor editan la misión juntos.");
+		Add("choose which players may edit the mission with you.", "Elige qué jugadores pueden editar la misión contigo.");
+		Add("what somebody has selected cannot be changed by the others.", "Lo que uno tiene seleccionado no lo pueden cambiar los demás.");
+		Add("nobody else is here.", "No hay nadie más.");
+		Add("editor, in the game", "EDITOR, EN LA PARTIDA");
+		Add("can edit: no", "PUEDE EDITAR: NO");
+		Add("can edit: yes", "PUEDE EDITAR: SÍ");
 		Add("mission files: copy the .edn file to the folder below and press refresh.", "Archivos de misión: copia el .edn en la carpeta de abajo y pulsa ACTUALIZAR.");
 		Add("the clipboard has no mission: copy the whole text of the file first.", "El portapapeles no tiene una misión: copia antes todo el texto del archivo.");
 		Add("the mission you have open will be replaced: press again to go on.", "Se sustituirá la misión que tienes abierta: pulsa otra vez para seguir.");
@@ -372,6 +391,8 @@ class EDN_Lang
 		Add("what is not saved in a mission is lost.", "Lo que no esté guardado en una misión se pierde.");
 		Add("the mission is running: it ends for all the players.", "La misión está en marcha: termina para todos los jugadores.");
 		Add("save first", "GUARDAR ANTES");
+		Add("editors", "EDITORES");
+		Add("only plays", "SOLO JUEGA");
 		Add("nothing", "NADA");
 		Add("leave", "SALIR");
 		Add("stay", "QUEDARME");
