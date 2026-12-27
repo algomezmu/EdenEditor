@@ -136,7 +136,11 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
 
 ## 9. Keys
 
-Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection, Delete remove. Every one of them is also on a button.
+Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection, Tab / Shift+Tab next / previous linked object, L lines, Delete remove. Every one of them is also on a button.
+
+**Linked objects.** Selecting an object moves the ENTITIES list to it. LINKED TO, at the bottom left, shows its waypoints, triggers, vehicle, crew and group mates, which also have an orange mark in the list. Click one to go there, or walk through all of them with Tab. The LINES button above the list shows all the lines between linked objects, only those of the selection, or none.
+
+**Waypoints of a vehicle.** Select the vehicle and place the waypoint, or click the vehicle with LINK WP: its driver gets the order. A vehicle without a driver needs one first (DRIVER + GUNNERS).
 
 ## 10. Dedicated server
 

@@ -44,6 +44,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	protected int m_iSide;
 	protected int m_iLeftScroll;
 	protected int m_iRightScroll;
+	protected static int s_iInList;		// the selected object that the list has already been moved to
+	protected ref array<ref EDN_LinkEnd> m_aLinks = {};	// what the selected object is linked to
+	protected int m_iLinkScroll;
+	protected float m_fLinksY;		// where they start
 	protected float m_fW;
 	protected float m_fH;
 
@@ -284,6 +288,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		float uy = GetGame().GetWorkspace().DPIUnscale(my);
 		if (uy < TOP_H || uy > m_fH - BOTTOM_H)
 			return 0;
+		if (ux < LEFT_W && uy > m_fLinksY && !m_aLinks.IsEmpty())
+			return 4;
 		if (ux < LEFT_W)
 			return 1;
 		if (ux > m_fW - RIGHT_W && uy > m_fH - BOTTOM_H - m_fPreviewH)
@@ -329,6 +335,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			}
 			else if (panel == 3)
 				EDN_Preview.Zoom(wheel);
+			else if (panel == 4)
+			{
+				if (step > 0)
+					m_iLinkScroll++;
+				else
+					m_iLinkScroll--;
+				EDN_Interact.MarkDirty();
+			}
 			return;
 		}
 		EDN_Interact.MarkDirty();
@@ -865,7 +879,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		float panelH = m_fH - TOP_H - BOTTOM_H;
 		MakeBlock(m_wRoot, 0, TOP_H, LEFT_W, panelH, new Color(0.14, 0.14, 0.14, 0.90));
 		MakeBlock(m_wRoot, 0, TOP_H, LEFT_W, 30, new Color(0.20, 0.20, 0.20, 0.98));
-		MakeText(m_wRoot, string.Format("ENTITIES (%1)", EDN_Scenario.Count()), 12, TOP_H, 170, 30, 15, false, new Color(1, 1, 1, 1));
+		MakeText(m_wRoot, string.Format("ENTITIES (%1)", EDN_Scenario.Count()), 12, TOP_H, 150, 30, 15, false, new Color(1, 1, 1, 1));
+		MakeButton(m_wRoot, "edn_lines", EDN_Links.LinesLabel(), LEFT_W - 166, TOP_H + 3, 158, 24, 12);
 
 		m_wLeftEdit = MakeSearch(8, TOP_H + 34, LEFT_W - 16, m_sLeftSearch, "edn_ed_left", "edn_lclr", "Search placed objects");
 		if (m_wLeftEdit && m_bLeftWrite)
@@ -880,7 +895,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		m_fLeftListY = listY;
 		m_fLeftListH = listH;
 
-		BuildRows();
+		EDN_Links.Of(EDN_Scenario.GetPrimary(), m_aLinks);
+		MoveListToSelection();
 		// Wheel catcher below the rows
 		Widget wheel = GetGame().GetWorkspace().CreateWidget(WidgetType.ButtonWidgetTypeID, WidgetFlags.VISIBLE | WidgetFlags.BLEND, new Color(1, 1, 1, 0), 4, m_wRoot);
 		wheel.SetName("edn_lwheel");
@@ -894,6 +910,67 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 		FillLeftRows();
 		BuildAttributes();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The next time that the UI is built, the ENTITIES list moves to the selected object.
+	static void ShowInList()
+	{
+		s_iInList = 0;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Something of the list itself was clicked: it stays where it is.
+	protected void KeepList()
+	{
+		s_iInList = 0;
+		m_iLinkScroll = 0;
+		EDN_Item primary = EDN_Scenario.GetPrimary();
+		if (primary)
+			s_iInList = primary.m_iId;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Builds the rows. When another object was selected, its section opens and its row goes to the middle.
+	protected void MoveListToSelection()
+	{
+		EDN_Item primary = EDN_Scenario.GetPrimary();
+		if (!primary || primary.m_iId == s_iInList)
+		{
+			if (!primary)
+				s_iInList = 0;
+			BuildRows();
+			return;
+		}
+
+		s_iInList = primary.m_iId;
+		m_iLinkScroll = 0;
+		m_aSecCollapsed[EDN_Scenario.SectionOf(primary)] = false;
+		int closed = m_aGroupCollapsed.Find(primary.m_iGroup);
+		if (closed >= 0)
+			m_aGroupCollapsed.RemoveOrdered(closed);
+		BuildRows();
+
+		string wanted = "edn_sel_" + primary.m_iId;
+		for (int i = 0; i < m_aRows.Count(); i++)
+		{
+			if (m_aRows[i].m_sName == wanted)
+			{
+				m_iLeftScroll = i - m_iLeftVisible / 2;
+				return;
+			}
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected bool IsLinked(string rowName)
+	{
+		foreach (EDN_LinkEnd end : m_aLinks)
+		{
+			if (rowName == "edn_sel_" + end.m_iId)
+				return true;
+		}
+		return false;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -917,6 +994,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			if (row.m_sName2.IsEmpty())
 			{
 				MakeButton(m_wList, row.m_sName, row.m_sText, x, y, w, ROW_H - 2, 14, true);
+				if (IsLinked(row.m_sName))
+					MakeBlock(m_wList, x - 6, y, 5, ROW_H - 2, new Color(1, 0.6, 0.1, 1));
 			}
 			else
 			{
@@ -1075,6 +1154,12 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			MakeButton(m_wRoot, "edn_cm_seat", "SEAT: " + EDN_Crew.SeatName(primary.m_iSeat), 8, y + 30, LEFT_W - 16, 26, 13);
 		}
 		y += 62;
+		m_fLinksY = y;
+		if (!m_aLinks.IsEmpty())
+		{
+			BuildLinks(y);
+			return;
+		}
 		Color hint = new Color(0.6, 0.6, 0.6, 1);
 		MakeText(m_wRoot, "Click: select   Drag: move", 12, y, LEFT_W - 20, 16, 12, false, hint);
 		MakeText(m_wRoot, "Alt + drag: change altitude", 12, y + 16, LEFT_W - 20, 16, 12, false, hint);
@@ -1083,6 +1168,34 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		MakeText(m_wRoot, "Shift+click or MULTI: multi-select", 12, y + 64, LEFT_W - 20, 16, 12, false, hint);
 		MakeText(m_wRoot, "Right click: menu (in this list: go there)   Del: delete", 12, y + 80, LEFT_W - 20, 16, 12, false, hint);
 		MakeText(m_wRoot, "Ctrl+Z / Ctrl+Y: undo / redo   F: go to", 12, y + 96, LEFT_W - 20, 16, 12, false, hint);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// What the selected object is linked to: a click goes there, the two buttons walk through all of them.
+	protected void BuildLinks(float y)
+	{
+		int visible = 5;
+		int count = m_aLinks.Count();
+		m_iLinkScroll = Math.ClampInt(m_iLinkScroll, 0, Math.Max(0, count - visible));
+
+		MakeText(m_wRoot, string.Format("LINKED TO (%1)", count), 12, y, 150, 24, 13, false, new Color(1, 0.7, 0.25, 1));
+		MakeText(m_wRoot, "Tab", LEFT_W - 150, y, 50, 24, 12, true, new Color(0.6, 0.6, 0.6, 1));
+		MakeButton(m_wRoot, "edn_lk_prev", "<", LEFT_W - 92, y, 40, 22, 14);
+		MakeButton(m_wRoot, "edn_lk_next", ">", LEFT_W - 48, y, 40, 22, 14);
+
+		for (int i = 0; i < visible && m_iLinkScroll + i < count; i++)
+		{
+			EDN_LinkEnd end = m_aLinks[m_iLinkScroll + i];
+			string text = string.Format("%1  %2  %3", end.m_sHow, end.m_iId, EDN_Scenario.NameOf(EDN_Scenario.Find(end.m_iId)));
+			MakeButton(m_wRoot, "edn_lk_go_" + end.m_iId, text, 8, y + 26 + i * 24, LEFT_W - 28, 22, 13, true);
+		}
+		if (count <= visible)
+			return;
+
+		// Only shows the place: the mouse wheel moves these lines.
+		float size = Math.Max(16, 118.0 * visible / count);
+		MakeBlock(m_wRoot, LEFT_W - 16, y + 26, BAR_W, 118, new Color(0.08, 0.08, 0.08, 1));
+		MakeBlock(m_wRoot, LEFT_W - 15, y + 26 + (118 - size) * m_iLinkScroll / (count - visible), BAR_W - 2, size, new Color(0.45, 0.45, 0.45, 1));
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -3783,6 +3896,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return new Color(0.50, 0.12, 0.12, 1);
 		if (name == "edn_multi" && EDN_Interact.s_bMulti)
 			return blue;
+		if (name == "edn_lines" && EDN_Links.Lines() != EDN_Links.LINES_ALL)
+			return blue;
+		if (Is(name, "edn_lk_go_"))
+		{
+			EDN_Item end = EDN_Scenario.Find(Num(name, "edn_lk_go_"));
+			if (end)
+				return SectionTint(EDN_Scenario.SectionOf(end));
+		}
 		if (name == "edn_link" && EDN_Interact.s_iLinkSource != 0)
 			return green;
 		if (name == "edn_dlg_save")
@@ -3944,6 +4065,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				EDN_Scenario.SelectOnly(Num(name, "edn_sel_"));
 			else
 				EDN_Scenario.SelectGroup(Num(name, "edn_gs_"), false);
+			KeepList();
 			EDN_Interact.FocusSelection();
 			EDN_Interact.MarkDirty();
 			return true;
@@ -4135,6 +4257,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			else
 				EDN_Interact.SetStatus("MULTI off.");
 		}
+		else if (name == "edn_lines")
+			EDN_Links.NextLines();
+		else if (name == "edn_lk_prev")
+			EDN_Links.Step(-1);
+		else if (name == "edn_lk_next")
+			EDN_Links.Step(1);
+		else if (Is(name, "edn_lk_go_"))
+			EDN_Links.GoTo(Num(name, "edn_lk_go_"));
 		else if (name == "edn_undo")
 			EDN_Interact.SetStatus(EDN_History.Undo());
 		else if (name == "edn_redo")
@@ -4199,6 +4329,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		else if (Is(name, "edn_gs_"))
 		{
 			EDN_Scenario.SelectGroup(Num(name, "edn_gs_"), EDN_Interact.s_bMulti);
+			KeepList();
 			EDN_Interact.SetStatus(string.Format("%1 objects selected.", EDN_Scenario.SelectedCount()));
 		}
 		else if (Is(name, "edn_sel_"))
@@ -4208,6 +4339,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				EDN_Scenario.Toggle(id);
 			else
 				EDN_Scenario.SelectOnly(id);
+			KeepList();
 			EDN_Interact.SetStatus(string.Format("%1 objects selected.", EDN_Scenario.SelectedCount()));
 		}
 		else if (Is(name, "edn_tab_"))

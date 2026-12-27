@@ -198,6 +198,32 @@ class EDN_Lang
 	protected static void BuildTable()
 	{
 		// Whole sentences first: the single words below would translate parts of them.
+		Add("that vehicle has no driver: press driver + gunners first.", "Ese vehículo no tiene conductor: pulsa antes CONDUCTOR + ARTILLEROS.");
+		Add("seat: auto", "asiento: automático");
+		Add("select an object first.", "Selecciona antes un objeto.");
+		Add("lines: selection", "líneas: selección");
+		Add("lines: all", "líneas: todas");
+		Add("lines: off", "líneas: ninguna");
+		Add("only the lines of what you select are shown.", "Solo se ven las líneas de lo que selecciones.");
+		Add("the lines are hidden.", "Las líneas están ocultas.");
+		Add("all the lines are shown.", "Se ven todas las líneas.");
+		Add("the selected object is not linked to anything.", "El objeto seleccionado no está enlazado a nada.");
+		Add("linked to (", "enlazado a (");
+		Add("next:", "siguiente:");
+		Add("previous:", "anterior:");
+		Add("order for:", "orden para:");
+		Add("fired by:", "lo activa:");
+		Add("releases:", "libera:");
+		Add("launches:", "lanza:");
+		Add("shows:", "muestra:");
+		Add("empties:", "vacía:");
+		Add("they board:", "suben a:");
+		Add("boards:", "hace subir a:");
+		Add("inside of:", "dentro de:");
+		Add("waypoint:", "waypoint:");
+		Add("on board:", "a bordo:");
+		Add("trigger:", "trigger:");
+		Add("same group:", "mismo grupo:");
 		Add("%1 is editing too.", "%1 también está editando.");
 		Add("%1 stopped editing.", "%1 ha dejado de editar.");
 		Add("%1 started the mission.", "%1 ha iniciado la misión.");

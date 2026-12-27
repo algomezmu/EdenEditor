@@ -128,7 +128,8 @@ class EDN_Interact
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection. The same is on the buttons.
+	// Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection, Tab / Shift+Tab next / previous linked object,
+	// L lines. The same is on the buttons.
 	protected static bool PollShortcuts()
 	{
 		if (s_eDrag != EDN_EDrag.NONE)
@@ -136,9 +137,19 @@ class EDN_Interact
 
 		if (Debug.KeyState(KeyCode.KC_LCONTROL) == 0)
 		{
-			if (!Pressed(KeyCode.KC_F))
+			if (Pressed(KeyCode.KC_F))
+				FocusSelection();
+			else if (Pressed(KeyCode.KC_L))
+				EDN_Links.NextLines();
+			else if (Pressed(KeyCode.KC_TAB))
+			{
+				if (IsShift())
+					EDN_Links.Step(-1);
+				else
+					EDN_Links.Step(1);
+			}
+			else
 				return false;
-			FocusSelection();
 			return true;
 		}
 
@@ -250,6 +261,7 @@ class EDN_Interact
 
 		if (!EDN_Scenario.IsSelected(picked.m_iId))
 			EDN_Scenario.SelectOnly(picked.m_iId);
+		EDN_EdenUI.ShowInList();
 
 		s_bMenu = true;
 		s_fMenuX = ux;
@@ -482,6 +494,7 @@ class EDN_Interact
 			else if (!EDN_Scenario.IsSelected(picked.m_iId))
 				EDN_Scenario.SelectOnly(picked.m_iId);
 
+			EDN_EdenUI.ShowInList();
 			if (EDN_Scenario.IsSelected(picked.m_iId))
 			{
 				BeginDrag(EDN_EDrag.PENDING, ux, uy, picked);
@@ -561,14 +574,15 @@ class EDN_Interact
 
 		if (cat == EDN_ECat.WAYPOINT)
 		{
-			// A waypoint needs somebody to walk it: a selected unit / group, or the waypoint of one.
+			// A waypoint needs somebody to walk it: a selected unit / group, the driver of a vehicle, or the waypoint of one.
 			EDN_Item chosen = EDN_Scenario.GetPrimary();
-			EDN_Item walker = chosen;
-			if (chosen && chosen.m_iCat == EDN_ECat.WAYPOINT)
-				walker = EDN_Scenario.Find(chosen.m_iLink);
-
-			if (!walker || (walker.m_iCat != EDN_ECat.UNIT && walker.m_iCat != EDN_ECat.GROUP))
+			if (!EDN_Scenario.WalkerOf(chosen))
 			{
+				if (chosen && chosen.m_iCat == EDN_ECat.VEHICLE)
+				{
+					SetStatus("That vehicle has no driver: press DRIVER + GUNNERS first.");
+					return;
+				}
 				SetStatus("Select a unit or group first (click it), then click the terrain to place its waypoint.");
 				return;
 			}
@@ -599,11 +613,8 @@ class EDN_Interact
 		if (cat == EDN_ECat.WAYPOINT && previous)
 		{
 			// A new waypoint goes to the unit / group that was selected (or to the one of the previous waypoint).
-			EDN_Item owner = previous;
-			if (previous.m_iCat == EDN_ECat.WAYPOINT)
-				owner = EDN_Scenario.Find(previous.m_iLink);
-
-			if (owner && (owner.m_iCat == EDN_ECat.UNIT || owner.m_iCat == EDN_ECat.GROUP))
+			EDN_Item owner = EDN_Scenario.WalkerOf(previous);
+			if (owner)
 			{
 				EDN_Scenario.Link(item, owner);
 				extra = string.Format(" Assigned to %1 %2.", owner.m_iId, owner.m_sLabel);
@@ -898,6 +909,7 @@ class EDN_Interact
 			return;
 
 		EDN_Canvas.Begin();
+		EDN_Links.BeginLines();
 		int flags = 0;
 		map<int, EDN_Item> leaders = new map<int, EDN_Item>();
 		map<int, EDN_Item> lastWp = new map<int, EDN_Item>();
@@ -974,7 +986,7 @@ class EDN_Interact
 				EDN_Item leader;
 				if (!leaders.Find(item.m_iGroup, leader))
 					leaders.Insert(item.m_iGroup, item);
-				else
+				else if (EDN_Links.IsShown(item.m_iId, leader.m_iId))
 					EDN_Canvas.Line(ARGB(200, 255, 255, 255), EDN_Scenario.At(leader) + Vector(0, 2.4, 0), marker);
 			}
 
@@ -985,9 +997,12 @@ class EDN_Interact
 				{
 					// Waypoints of one unit / group form a chain: unit -> 1st -> 2nd -> ...
 					EDN_Item before;
-					if (item.m_iCat == EDN_ECat.WAYPOINT && lastWp.Find(item.m_iLink, before))
+					if (item.m_iCat != EDN_ECat.WAYPOINT || !lastWp.Find(item.m_iLink, before))
+						before = target;
+					bool routeShown = EDN_Links.IsRouteShown(item, before, target);
+					if (routeShown && before != target)
 						EDN_Canvas.Arrow(ARGB(255, 255, 150, 30), EDN_Scenario.At(before) + Vector(0, 2.4, 0), marker);
-					else
+					else if (routeShown)
 						EDN_Canvas.Arrow(ARGB(255, 255, 150, 30), EDN_Scenario.At(target) + Vector(0, 2.4, 0), marker);
 
 					if (item.m_iCat == EDN_ECat.WAYPOINT)
@@ -996,7 +1011,7 @@ class EDN_Interact
 						if (EDN_Scenario.IsCycle(item))
 						{
 							// A Cycle waypoint loops the route back to its first waypoint.
-							if (firstWp.Find(item.m_iLink, firstWaypoint))
+							if (firstWp.Find(item.m_iLink, firstWaypoint) && (routeShown || EDN_Links.IsShown(item.m_iId, firstWaypoint.m_iId)))
 								EDN_Canvas.Arrow(ARGB(255, 255, 60, 255), marker, EDN_Scenario.At(firstWaypoint) + Vector(0, 3.2, 0));
 						}
 						else if (!firstWp.Find(item.m_iLink, firstWaypoint))
@@ -1013,21 +1028,23 @@ class EDN_Interact
 				foreach (int watchId : item.m_aWatch)
 				{
 					EDN_Item watched = EDN_Scenario.Find(watchId);
-					if (watched)
+					if (watched && EDN_Links.IsShown(item.m_iId, watchId))
 						EDN_Canvas.Arrow(ARGB(255, 255, 40, 40), marker, EDN_Scenario.MarkerPos(watched));
 				}
 				foreach (int fxId : item.m_aFx)
 				{
 					EDN_Item launched = EDN_Scenario.Find(fxId);
-					if (launched)
+					if (launched && EDN_Links.IsShown(item.m_iId, fxId))
 						EDN_Canvas.Arrow(ARGB(255, 255, 120, 20), marker, EDN_Scenario.MarkerPos(launched));
 				}
 				EDN_Item carrier = EDN_Scenario.Find(item.m_iBoardVehicle);
-				if (carrier)
+				if (carrier && EDN_Links.IsShown(item.m_iId, carrier.m_iId))
 					EDN_Canvas.Arrow(ARGB(255, 120, 255, 120), marker, EDN_Scenario.MarkerPos(carrier));
 				foreach (int boardId : item.m_aBoard)
 				{
 					EDN_Item rider = EDN_Scenario.Find(boardId);
+					if (!EDN_Links.IsShown(item.m_iId, boardId) && !(carrier && EDN_Links.IsShown(boardId, carrier.m_iId)))
+						continue;
 					if (rider && carrier)
 						EDN_Canvas.Arrow(ARGB(255, 120, 255, 120), EDN_Scenario.MarkerPos(rider), EDN_Scenario.MarkerPos(carrier));
 					else if (rider)
@@ -1036,7 +1053,7 @@ class EDN_Interact
 				foreach (int dropId : item.m_aDrop)
 				{
 					EDN_Item dropped = EDN_Scenario.Find(dropId);
-					if (dropped)
+					if (dropped && EDN_Links.IsShown(item.m_iId, dropId))
 						EDN_Canvas.Arrow(ARGB(255, 90, 200, 255), marker, EDN_Scenario.MarkerPos(dropped));
 				}
 			}
@@ -1046,6 +1063,8 @@ class EDN_Interact
 		int groupBlue = ARGB(255, 0, 0, 255);
 		map<int, bool> shownGroups = new map<int, bool>();
 		int total = EDN_Scenario.Count();
+		if (EDN_Links.Lines() == EDN_Links.LINES_OFF)
+			total = 0;
 		for (int s = 0; s < total; s++)
 		{
 			EDN_Item selUnit = EDN_Scenario.Get(s);

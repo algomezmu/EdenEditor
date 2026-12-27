@@ -1766,6 +1766,49 @@ class EDN_Scenario
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// Who drives a vehicle, null when nobody does: the one at the wheel, or the one who will sit there.
+	static EDN_Item DriverOf(EDN_Item vehicle)
+	{
+		if (!vehicle)
+			return null;
+
+		EDN_Item wanted;
+		EDN_Item automatic;
+		foreach (EDN_Item item : s_aItems)
+		{
+			if (item.m_iVehicle != vehicle.m_iId || item.m_bDead)
+				continue;
+
+			if (item.m_iCat == EDN_ECat.UNIT)
+			{
+				CompartmentAccessComponent access = EDN_Crew.AccessOf(item.m_Entity);
+				if (access && access.GetCompartment() && EDN_Crew.KindOf(access.GetCompartment()) == EDN_Crew.SEAT_DRIVER)
+					return item;
+			}
+			if (item.m_iSeat == EDN_Crew.SEAT_DRIVER && !wanted)
+				wanted = item;
+			else if (item.m_iSeat == EDN_Crew.SEAT_AUTO && !automatic)
+				automatic = item;
+		}
+		if (wanted)
+			return wanted;
+		return automatic;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Who gets a waypoint when this object is chosen: a vehicle means its driver, a waypoint the one of its route.
+	static EDN_Item WalkerOf(EDN_Item item)
+	{
+		if (item && item.m_iCat == EDN_ECat.WAYPOINT)
+			item = Find(item.m_iLink);
+		if (item && item.m_iCat == EDN_ECat.VEHICLE)
+			item = DriverOf(item);
+		if (item && (item.m_iCat == EDN_ECat.UNIT || item.m_iCat == EDN_ECat.GROUP))
+			return item;
+		return null;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	static string Link(EDN_Item source, EDN_Item target)
 	{
 		if (!source || (source.m_iCat != EDN_ECat.WAYPOINT && source.m_iCat != EDN_ECat.TRIGGER))
@@ -1781,6 +1824,12 @@ class EDN_Scenario
 			return string.Format("Trigger %1 will release waypoint %2.", source.m_iId, target.m_iId);
 		}
 
+		if (target && target.m_iCat == EDN_ECat.VEHICLE)
+		{
+			target = DriverOf(target);
+			if (!target)
+				return "That vehicle has no driver: press DRIVER + GUNNERS first.";
+		}
 		if (!target || (target.m_iCat != EDN_ECat.UNIT && target.m_iCat != EDN_ECat.GROUP))
 			return "A waypoint can only be linked to a unit or a group.";
 
