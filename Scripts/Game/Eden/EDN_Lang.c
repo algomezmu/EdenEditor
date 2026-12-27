@@ -368,6 +368,16 @@ class EDN_Lang
 
 		// Top bar and general
 		Add("save", "guardar");
+		Add("leave the game?", "¿SALIR DE LA PARTIDA?");
+		Add("what is not saved in a mission is lost.", "Lo que no esté guardado en una misión se pierde.");
+		Add("the mission is running: it ends for all the players.", "La misión está en marcha: termina para todos los jugadores.");
+		Add("save first", "GUARDAR ANTES");
+		Add("nothing", "NADA");
+		Add("leave", "SALIR");
+		Add("stay", "QUEDARME");
+		Add("exit", "SALIR");
+		Add("drag to turn him", "Arrastra para girarlo");
+		Add("stop: what was changed during the mission was removed. redo brings it back.", "STOP: se ha quitado lo que cambiaste durante la misión. REHACER lo recupera.");
 		Add("missions", "misiones");
 		Add("mission", "misión");
 		Add("new scenario.", "Escenario nuevo.");

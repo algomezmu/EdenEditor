@@ -73,6 +73,24 @@ class EDN_History
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// The mission is over: what was changed while it ran goes away. REDO brings it back. False when nothing was changed.
+	static bool Revert()
+	{
+		if (s_aUndo.IsEmpty() || System.IsConsoleApp())
+			return false;
+
+		string now = State();
+		if (now == s_aUndo[s_aUndo.Count() - 1])
+			return false;
+
+		s_aRedo.Clear();
+		s_aRedo.Insert(now);
+		s_bPending = false;
+		Show(s_aUndo[s_aUndo.Count() - 1]);
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	static bool CanUndo()
 	{
 		return s_aUndo.Count() > 1;

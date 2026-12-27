@@ -78,6 +78,13 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 	// SOLDIERS window
 	protected bool m_bSoldiers;
+	protected bool m_bLeave;		// "leave the game?" is open
+	protected bool m_bSoTurn;		// the mouse turns the soldier of the picture
+	protected bool m_bSoMods;		// the list of mods is open
+	protected string m_sSoSource;	// only equipment of this mod
+	protected int m_iTurnX;
+	protected int m_iTurnY;
+	protected ItemPreviewWidget m_wSoLook;
 	protected int m_iSoldier;		// the chosen one
 	protected string m_sSoBoxModel;		// type of the next box
 	protected int m_iSoBox;			// box whose offer is being set, 0 = none
@@ -149,7 +156,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (!s_Instance)
 			return false;
 
-		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers)
+		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave)
 			return true;
 
 		return s_Instance.IsTyping();
@@ -253,7 +260,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (!s_Instance || !s_Instance.m_wRoot)
 			return false;
 
-		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers)
+		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave)
 			return true;
 
 		return s_Instance.WhichPanel() != 0;
@@ -286,7 +293,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (wheel > 0)
 			step = -3;
 
-		if (m_iWin > 0)
+		if (m_iWin > 0 || m_bLeave)
 			return;
 
 		if (m_bSoldiers)
@@ -396,8 +403,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			BuildDialog();
 		if (m_iWin > 0)
 			BuildWindow();
+		m_wSoLook = null;
 		if (m_bSoldiers)
 			BuildSoldiers();
+		if (m_bLeave)
+			BuildLeave();
 		BuildLeft();
 		BuildRight();
 		BuildBottom();
@@ -439,7 +449,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				names.Insert("edn_cm_mkclass");
 				labels.Insert("CHANGE HIS EQUIPMENT...");
 				names.Insert("edn_cm_role");
-				labels.Insert("ROLE: " + primary.m_sLabel);
+				labels.Insert("ROLE: " + EDN_Scenario.NameOf(primary));
 				names.Insert("edn_cm_dead");
 				if (primary.m_bDead)
 					labels.Insert("STATE: DEAD");
@@ -794,7 +804,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		float w = m_fW;
 		float bh = TOP_H - 12;
 		MakeBlock(m_wRoot, 0, 0, w, TOP_H, new Color(0.10, 0.10, 0.10, 0.96));
-		MakeText(m_wRoot, "EDEN", 12, 0, 70, TOP_H, 18, false, new Color(0.9, 0.9, 0.9, 1));
+		MakeButton(m_wRoot, "edn_leave", "EXIT", 4, 6, 56, bh);
 
 		float x = 84;
 		MakeButton(m_wRoot, "edn_save", "SAVE", x - 20, 6, 78, bh);
@@ -992,7 +1002,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		string line3 = string.Empty;
 		if (primary)
 		{
-			line1 = string.Format("%1  %2   (%3 selected)", primary.m_iId, primary.m_sLabel, EDN_Scenario.SelectedCount());
+			line1 = string.Format("%1  %2   (%3 selected)", primary.m_iId, EDN_Scenario.NameOf(primary), EDN_Scenario.SelectedCount());
 			line2 = string.Format("Pos %1  %2  %3    Yaw %4", Math.Round(primary.m_vPos[0]), Math.Round(primary.m_vPos[1]), Math.Round(primary.m_vPos[2]), Math.Round(primary.m_fYaw));
 			if (primary.m_iGroup > 0)
 				line3 = string.Format("Group %1", primary.m_iGroup);
@@ -1070,7 +1080,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		row.m_sName = "edn_sel_" + item.m_iId;
 		row.m_iIndent = indent;
 
-		string text = string.Format("%1  %2", item.m_iId, item.m_sLabel);
+		string text = string.Format("%1  %2", item.m_iId, EDN_Scenario.NameOf(item));
 		if (item.m_bDead)
 			text = text + "  (dead)";
 		if (item.m_bLocked)
@@ -1134,7 +1144,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			for (int i = 0; i < EDN_Scenario.Count(); i++)
 			{
 				EDN_Item candidate = EDN_Scenario.Get(i);
-				if (EDN_Scenario.SectionOf(candidate) == sec && MatchesSearch(string.Format("%1 %2 %3 %4", candidate.m_iId, candidate.m_sLabel, candidate.m_sText, EDN_Scenario.SectionName(sec)), m_sLeftSearch))
+				if (EDN_Scenario.SectionOf(candidate) == sec && MatchesSearch(string.Format("%1 %2 %3 %4 %5", candidate.m_iId, candidate.m_sLabel, candidate.m_sText, EDN_Scenario.SectionName(sec), EDN_Scenario.NameOf(candidate)), m_sLeftSearch))
 					items.Insert(candidate);
 			}
 			if (items.IsEmpty())
@@ -1200,10 +1210,13 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		EDN_PalRow row = new EDN_PalRow();
 		row.m_iPal = index;
 		row.m_iLevel = level;
-		row.m_sText = EDN_Palette.GetLabel(index);
+		row.m_sText = EDN_Palette.Shown(index);
 		row.m_sNote = note;
 		if (EDN_Favourites.Is(index))
 			row.m_sText = "* " + row.m_sText;
+		// It is translated already.
+		if (EDN_Palette.GetCat(index) <= EDN_ECat.OBJECT)
+			row.m_sText = EDN_Lang.RAW + row.m_sText;
 		m_aPalRows.Insert(row);
 	}
 
@@ -1246,7 +1259,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		{
 			if (!note.IsEmpty())
 				note += ", ";
-			note += group;
+			note += EDN_Words.Name(group);
 		}
 		if (EDN_Palette.GetSource(index) != EDN_Palette.VANILLA && m_sSource.IsEmpty())
 		{
@@ -1343,7 +1356,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			EDN_Favourites.GetList(m_iView == 2, chosen);
 			foreach (int entry : chosen)
 			{
-				if (MatchesSearch(EDN_Palette.GetLabel(entry), m_sRightSearch))
+				if (MatchesSearch(EDN_Palette.GetLabel(entry) + " " + EDN_Palette.Shown(entry), m_sRightSearch))
 					AddPal(entry, 0, EDN_Palette.TabName(EDN_Palette.GetCat(entry)) + " " + SideTag(entry));
 			}
 			return;
@@ -1403,7 +1416,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 						}
 						string topKey = string.Format("G|%1|%2|%3|%4", m_iTab, m_iSide, source.m_sName, top);
 						topOpen = m_aGrpOpen.Find(topKey) >= 0;
-						AddHead(string.Format("%1%2 (%3)", Mark(topOpen), top, topTotal), topKey, 1);
+						AddHead(string.Format("%1%2 (%3)", Mark(topOpen), EDN_Words.Name(top), topTotal), topKey, 1);
 					}
 					if (!topOpen)
 						continue;
@@ -1411,7 +1424,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 				string groupKey = string.Format("G|%1|%2|%3|%4", m_iTab, m_iSide, source.m_sName, group.m_sName);
 				bool open = m_aGrpOpen.Find(groupKey) >= 0;
-				AddHead(string.Format("%1%2 (%3)", Mark(open), shown, group.m_aItems.Count()), groupKey, level);
+				AddHead(string.Format("%1%2 (%3)", Mark(open), EDN_Words.Name(shown), group.m_aItems.Count()), groupKey, level);
 				if (!open)
 					continue;
 
@@ -1610,13 +1623,13 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		m_iShown = index;
 		int cat = EDN_Palette.GetCat(index);
 		string prefab = EDN_Palette.GetPrefab(index);
-		string title = EDN_Lang.Tr(EDN_Palette.GetLabel(index));
+		string title = EDN_Lang.Tr(EDN_Palette.Shown(index));
 		string from = EDN_Palette.GetSource(index);
 		string note = SideTag(index);
 		if (!note.IsEmpty())
 			from += "  |  " + note;
 		if (!EDN_Palette.GetGroup(index).IsEmpty())
-			from += "  |  " + EDN_Palette.GetGroup(index);
+			from += "  |  " + EDN_Words.Name(EDN_Palette.GetGroup(index));
 
 		bool drawn = false;
 		if (cat <= EDN_ECat.OBJECT)
@@ -1751,6 +1764,46 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return 0;
 		float size = Math.Max(24, h * visible / total);
 		return Math.ClampInt(Math.Round((y - size * 0.5) / Math.Max(1, h - size) * (total - visible)), 0, total - visible);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void BuildLeave()
+	{
+		Widget host = MakeWindowHost("edn_lv_block", 0.45);
+		float dw = 560;
+		float dh = 190;
+		float dx = (m_fW - dw) * 0.5;
+		float dy = (m_fH - dh) * 0.5;
+		Color white = new Color(1, 1, 1, 1);
+		MakeBlock(host, dx, dy, dw, dh, new Color(0.14, 0.14, 0.14, 1));
+		MakeBlock(host, dx, dy, dw, 36, new Color(0.20, 0.20, 0.20, 1));
+		MakeText(host, "LEAVE THE GAME?", dx + 16, dy, dw - 32, 36, 18, false, white);
+		MakeText(host, "What is not saved in a mission is lost.", dx + 16, dy + 52, dw - 32, 24, 15, false, white);
+		if (EDN_Scenario.IsPlaying() && Replication.IsServer())
+			MakeText(host, "The mission is running: it ends for all the players.", dx + 16, dy + 80, dw - 32, 24, 15, false, new Color(1, 0.75, 0.3, 1));
+		MakeButton(host, "edn_lv_save", "SAVE FIRST", dx + 16, dy + dh - 52, 168, 36, 15);
+		MakeButton(host, "edn_lv_yes", "LEAVE", dx + 196, dy + dh - 52, 168, 36, 15);
+		MakeButton(host, "edn_lv_no", "STAY", dx + 376, dy + dh - 52, 168, 36, 15);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected bool OnLeaveClick(string name)
+	{
+		if (name == "edn_lv_block")
+			return true;
+
+		m_bLeave = false;
+		if (name == "edn_lv_save")
+		{
+			OpenDialog();
+		}
+		else if (name == "edn_lv_yes")
+		{
+			Print("[EDEN] The editor leaves the game.", LogLevel.NORMAL);
+			GameStateTransitions.RequestGameplayEndTransition();
+		}
+		EDN_Interact.MarkDirty();
+		return true;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2192,7 +2245,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 		float dw = 640;
 		float dh = 300;
-		string title = string.Format("%1  %2", item.m_iId, item.m_sLabel);
+		string title = string.Format("%1  %2", item.m_iId, EDN_Scenario.NameOf(item));
 		if (item.m_iCat == EDN_ECat.TRIGGER)
 		{
 			dh = 752;
@@ -2216,7 +2269,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		{
 			dw = 780;
 			dh = 666;
-			title = string.Format("EQUIPMENT  %1  %2", item.m_iId, item.m_sLabel);
+			title = string.Format("EQUIPMENT  %1  %2", item.m_iId, EDN_Scenario.NameOf(item));
 		}
 
 		float dx = (m_fW - dw) * 0.5;
@@ -2696,6 +2749,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		m_wSoName = null;
 		m_wSoEdit = null;
 		m_wSoFile = null;
+		m_bSoTurn = false;
+		EDN_Model.FaceFront();
 		EDN_Model.Free();
 	}
 
@@ -2729,6 +2784,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (!m_bSoldiers)
 			return;
 
+		TurnSoldier();
 		EDN_Gear.Update();
 		if (EDN_Gear.ConsumeChanged())
 			EDN_Interact.MarkDirty();
@@ -2742,6 +2798,25 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		m_iSoPage = 0;
 		m_bSoFocus = m_wSoEdit.IsInWriteMode();
 		EDN_Interact.MarkDirty();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The picture follows the mouse while the button is held on it.
+	protected void TurnSoldier()
+	{
+		if (!m_bSoTurn || !m_wSoLook)
+			return;
+
+		int mx;
+		int my;
+		WidgetManager.GetMousePos(mx, my);
+		if (mx == m_iTurnX && my == m_iTurnY)
+			return;
+
+		EDN_Model.Turn((mx - m_iTurnX) * 0.5, (my - m_iTurnY) * 0.2);
+		m_iTurnX = mx;
+		m_iTurnY = my;
+		EDN_Model.Draw(m_wSoLook);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2840,7 +2915,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 		float top = dy + 46;
 		MakeBlock(host, dx, dy + 36, dw, 44, new Color(0.17, 0.22, 0.17, 1));
-		string boxName = EDN_Palette.LabelOf(EDN_Palette.PathOf(BoxModel()));
+		string boxName = EDN_Words.Name(EDN_Palette.LabelOf(EDN_Palette.PathOf(BoxModel())));
 		MakeButton(host, "edn_so_kind_98", EDN_Lang.RAW + EDN_Lang.Tr("BOX:") + " " + boxName, dx + 16, dy + 43, 324, 30, 13, true);
 		if (!box)
 		{
@@ -2893,7 +2968,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			m_bSoNameFocus = false;
 			y += 32;
 			MakeText(host, EDN_Gear.KindName(EDN_Gear.CHARACTER), bx, y, 120, 26, 13, false, dim);
-			MakeButton(host, "edn_so_kind_99", EDN_Lang.RAW + EDN_Palette.LabelOf(EDN_Palette.PathOf(soldier.m_sBase)), bx + 124, y, bw - 124, 26, 12, true);
+			MakeButton(host, "edn_so_kind_99", EDN_Lang.RAW + EDN_Words.Name(EDN_Palette.LabelOf(EDN_Palette.PathOf(soldier.m_sBase))), bx + 124, y, bw - 124, 26, 12, true);
 			y += 34;
 
 			for (int slot = 0; slot < EDN_Gear.SLOT_COUNT; slot++)
@@ -2970,6 +3045,13 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			EDN_Model.Draw(look);
 		else
 			MakeText(host, "Getting dressed...", px + 10, top + 180, pw - 20, 24, 13, false, dim);
+		m_wSoLook = look;
+		Widget turn = GetGame().GetWorkspace().CreateWidget(WidgetType.ButtonWidgetTypeID, WidgetFlags.VISIBLE | WidgetFlags.BLEND, new Color(1, 1, 1, 0), 8, host);
+		turn.SetName("edn_so_look");
+		FrameSlot.SetPos(turn, px, top);
+		FrameSlot.SetSize(turn, pw, 392);
+		turn.AddHandler(this);
+		MakeText(host, "Drag to turn him", px, top + 368, pw - 8, 22, 12, true, hint).SetZOrder(7);
 		MakeText(host, "ALL HE HAS", px, top + 398, pw, 24, 13, false, dim);
 		int fit = Math.Floor((dy + dh - 12 - (top + 424)) / 20);
 		MakeItemLines(host, EDN_Model.GetItems(), px, top + 424, pw, fit);
@@ -3025,11 +3107,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected void FindBoxes(notnull array<int> found)
+	protected void FindBoxes(string source, notnull array<int> found)
 	{
-		if (!m_sSoSearch.IsEmpty())
+		if (!m_sSoSearch.IsEmpty() || !source.IsEmpty())
 		{
-			EDN_Palette.Search(m_sSoSearch, EDN_ECat.OBJECT, -1, string.Empty, 5000, found);
+			EDN_Palette.Search(m_sSoSearch, EDN_ECat.OBJECT, -1, source, 5000, found);
 			return;
 		}
 
@@ -3054,6 +3136,40 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// What fits the marked slot. source: only of this mod.
+	protected void FindChoices(string source, notnull array<int> found)
+	{
+		if (m_iSoKind == 98)
+			FindBoxes(source, found);
+		else if (m_iSoKind == 99)
+			EDN_Palette.Search(m_sSoSearch, EDN_ECat.UNIT, -1, source, 5000, found);
+		else
+			EDN_Gear.Search(m_iSoKind, m_sSoSearch, source, found);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The mods, and how many things for the marked slot each one has
+	protected void BuildSoldierMods(Widget host, float x, float y, float w)
+	{
+		array<string> sources = {};
+		EDN_Palette.GetSources(sources);
+		for (int i = 0; i <= sources.Count() && i < 24; i++)
+		{
+			string source;
+			string text = EDN_Lang.Tr("ALL MODS");
+			if (i > 0)
+			{
+				source = sources[i - 1];
+				text = source;
+			}
+			array<int> found = {};
+			FindChoices(source, found);
+			MakeButton(host, "edn_so_mod_" + i, EDN_Lang.RAW + text, x, y + i * 27, w, 25, 12, true);
+			MakeText(host, found.Count().ToString(), x + w - 80, y + i * 27, 72, 25, 11, true, new Color(0.65, 0.75, 0.9, 1)).SetZOrder(5);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected void BuildSoldierChoices(Widget host, EDN_Soldier soldier, float x, float top, float w, float bottom)
 	{
 		m_wSoBusy = null;
@@ -3068,16 +3184,20 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			title = EDN_Gear.KindName(EDN_Gear.CHARACTER);
 		if (boxes)
 			title = "TYPES OF BOX (search: any object)";
-		m_wSoEdit = MakeEdit(host, x, top, w, 28, m_sSoSearch, m_bSoFocus, "edn_ed_so");
+		m_wSoEdit = MakeEdit(host, x, top, w - 170, 28, m_sSoSearch, m_bSoFocus, "edn_ed_so");
 		m_bSoFocus = false;
+		string modText = EDN_Lang.Tr("ALL MODS");
+		if (!m_sSoSource.IsEmpty())
+			modText = m_sSoSource;
+		MakeButton(host, "edn_so_mods", EDN_Lang.RAW + modText, x + w - 166, top, 166, 28, 12);
+		if (m_bSoMods)
+		{
+			BuildSoldierMods(host, x, top + 32, w);
+			return;
+		}
 
 		array<int> found = {};
-		if (boxes)
-			FindBoxes(found);
-		else if (characters)
-			EDN_Palette.Search(m_sSoSearch, EDN_ECat.UNIT, -1, string.Empty, 5000, found);
-		else
-			EDN_Gear.Search(m_iSoKind, m_sSoSearch, found);
+		FindChoices(m_sSoSource, found);
 
 		int perPage = Math.Floor((bottom - top - 164) / 27);
 		int pages = Math.Max(1, (found.Count() + perPage - 1) / perPage);
@@ -3103,14 +3223,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			string from;
 			if (characters)
 			{
-				line = EDN_Palette.GetLabel(found[at]);
+				line = EDN_Palette.Shown(found[at]);
 				from = SideTag(found[at]) + "  " + EDN_Palette.GetSource(found[at]);
 				if (boxes)
 					from = string.Empty;
 			}
 			else
 			{
-				line = EDN_Gear.Get(found[at]).m_sName;
+				line = EDN_Gear.Shown(EDN_Gear.Get(found[at]));
 				from = EDN_Gear.Get(found[at]).m_sSource;
 				if (from == EDN_Palette.VANILLA)
 					from = string.Empty;
@@ -3129,7 +3249,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	protected bool OnSoldierClick(string name)
 	{
 		CommitSoldierText();
-		if (name == "edn_so_block")
+		if (name == "edn_so_block" || name == "edn_so_look")
 			return true;
 
 		EDN_Soldier soldier = EDN_Soldiers.Find(m_iSoldier);
@@ -3238,9 +3358,25 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			else
 				box.m_iOfferUse = use;
 		}
+		else if (name == "edn_so_mods")
+		{
+			m_bSoMods = !m_bSoMods;
+		}
+		else if (Is(name, "edn_so_mod_"))
+		{
+			array<string> sources = {};
+			EDN_Palette.GetSources(sources);
+			int mod = Num(name, "edn_so_mod_");
+			m_sSoSource = string.Empty;
+			if (mod > 0 && mod <= sources.Count())
+				m_sSoSource = sources[mod - 1];
+			m_bSoMods = false;
+			m_iSoPage = 0;
+		}
 		else if (Is(name, "edn_so_kind_"))
 		{
 			m_bSoFiles = false;
+			m_bSoMods = false;
 			m_iSoKind = Num(name, "edn_so_kind_");
 			m_iSoPage = 0;
 			m_sSoSearch = string.Empty;
@@ -3506,7 +3642,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 		if (name == "edn_start" || name == "edn_join" || name == "edn_playas")
 			return new Color(0.55, 0.32, 0.05, 1);
-		if (name == "edn_del" || name == "edn_clear" || name == "edn_stop" || name == "edn_cleanmap")
+		if (name == "edn_del" || name == "edn_clear" || name == "edn_stop" || name == "edn_cleanmap" || name == "edn_leave" || name == "edn_lv_yes")
 			return new Color(0.50, 0.12, 0.12, 1);
 		if (name == "edn_multi" && EDN_Interact.s_bMulti)
 			return blue;
@@ -3521,6 +3657,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (Is(name, "edn_so_kind_") && Num(name, "edn_so_kind_") == m_iSoKind)
 			return blue;
 		if (name == "edn_so_files" && m_bSoFiles)
+			return blue;
+		if (name == "edn_so_mods" && !m_sSoSource.IsEmpty())
 			return blue;
 		if (name == "edn_so_new")
 			return green;
@@ -3570,7 +3708,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	{
 		if (name == "edn_start" || name == "edn_join" || name == "edn_playas")
 			return new Color(0.85, 0.50, 0.08, 1);
-		if (name == "edn_del" || name == "edn_clear" || name == "edn_stop" || name == "edn_cleanmap")
+		if (name == "edn_del" || name == "edn_clear" || name == "edn_stop" || name == "edn_cleanmap" || name == "edn_leave" || name == "edn_lv_yes")
 			return new Color(0.80, 0.20, 0.20, 1);
 		return new Color(0.42, 0.42, 0.42, 1);
 	}
@@ -3645,6 +3783,13 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return true;
 		}
 
+		if (name == "edn_so_look" && button == 0)
+		{
+			m_bSoTurn = true;
+			WidgetManager.GetMousePos(m_iTurnX, m_iTurnY);
+			return true;
+		}
+
 		if (name == "edn_lbar" || name == "edn_rbar")
 		{
 			m_iBarDrag = 1;
@@ -3681,6 +3826,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	{
 		string name = w.GetName();
 		m_iBarDrag = 0;
+		m_bSoTurn = false;
 		if (name == "edn_view")
 		{
 			if (button == 0)
@@ -3708,6 +3854,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return OnWindowClick(name);
 		if (Is(name, "edn_so_"))
 			return OnSoldierClick(name);
+		if (Is(name, "edn_lv_"))
+			return OnLeaveClick(name);
 
 		if (Is(name, "edn_ed_"))
 		{
@@ -3758,6 +3906,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 			if (!result.IsEmpty())
 				EDN_Interact.SetStatus(result);
+			EDN_Interact.MarkDirty();
+			return true;
+		}
+
+		if (name == "edn_leave")
+		{
+			m_bLeave = true;
+			EDN_Interact.s_bMenu = false;
 			EDN_Interact.MarkDirty();
 			return true;
 		}
@@ -3865,9 +4021,9 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			if (m_iShown < 0)
 				EDN_Interact.SetStatus("Pick an entry of the list first.");
 			else if (EDN_Favourites.Toggle(m_iShown))
-				EDN_Interact.SetStatus("Added to the favourites: " + EDN_Palette.GetLabel(m_iShown));
+				EDN_Interact.SetStatus("Added to the favourites: " + EDN_Palette.Shown(m_iShown));
 			else
-				EDN_Interact.SetStatus("Removed from the favourites: " + EDN_Palette.GetLabel(m_iShown));
+				EDN_Interact.SetStatus("Removed from the favourites: " + EDN_Palette.Shown(m_iShown));
 		}
 		else if (Is(name, "edn_sec_"))
 		{
@@ -3924,7 +4080,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			else
 			{
 				EDN_Interact.s_iArmed = palIndex;
-				EDN_Interact.SetStatus("Placing " + EDN_Palette.GetLabel(palIndex) + ": click the terrain. Hold Shift to place several.");
+				EDN_Interact.SetStatus("Placing " + EDN_Palette.Shown(palIndex) + ": click the terrain. Hold Shift to place several.");
 			}
 		}
 		else if (Is(name, "edn_ph_"))

@@ -254,7 +254,7 @@ class EDN_Interact
 		s_bMenu = true;
 		s_fMenuX = ux;
 		s_fMenuY = uy;
-		SetStatus("Quick menu: " + picked.m_sLabel);
+		SetStatus("Quick menu: " + EDN_Scenario.NameOf(picked));
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -485,7 +485,7 @@ class EDN_Interact
 			if (EDN_Scenario.IsSelected(picked.m_iId))
 			{
 				BeginDrag(EDN_EDrag.PENDING, ux, uy, picked);
-				SetStatus(string.Format("Selected %1 (%2). Drag to move.", picked.m_sLabel, EDN_Scenario.SelectedCount()));
+				SetStatus(string.Format("Selected %1 (%2). Drag to move.", EDN_Scenario.NameOf(picked), EDN_Scenario.SelectedCount()));
 			}
 			else
 			{

@@ -369,8 +369,18 @@ class EDN_Gear
 		string name = NameOf(prefab);
 		int at = name.IndexOf("  [");
 		if (at > 0)
-			return name.Substring(0, at);
-		return name;
+			return EDN_Words.Name(name.Substring(0, at), true);
+		return EDN_Words.Name(name);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Name in the lists, in the language of the editor: "Combat boots  [Boots US 01]"
+	static string Shown(notnull EDN_GearItem item)
+	{
+		int at = item.m_sName.IndexOf("  [");
+		if (at < 1)
+			return EDN_Words.Name(item.m_sName);
+		return EDN_Words.Name(item.m_sName.Substring(0, at), true) + "  " + EDN_Words.Name(item.m_sName.Substring(at + 2, item.m_sName.Length() - at - 2));
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -386,8 +396,8 @@ class EDN_Gear
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Items of a kind whose name has every word of the text. The two weapon slots share one list.
-	static void Search(int kind, string text, notnull array<int> found)
+	// Items of a kind whose name has every word of the text. The two weapon slots share one list. from: only this mod.
+	static void Search(int kind, string text, string from, notnull array<int> found)
 	{
 		found.Clear();
 		if (kind == WEAPON2)
@@ -396,17 +406,19 @@ class EDN_Gear
 		text.ToLower();
 		array<string> words = {};
 		text.Split(" ", words, true);
+		array<ref array<string>> english = {};
+		EDN_Words.Meanings(words, english);
 		foreach (int i, EDN_GearItem item : s_aItems)
 		{
-			if (item.m_iKind != kind)
+			if (item.m_iKind != kind || (!from.IsEmpty() && item.m_sSource != from))
 				continue;
 
 			bool match = true;
 			string source = item.m_sSource;
 			source.ToLower();
-			foreach (string word : words)
+			foreach (int w, string word : words)
 			{
-				if (!item.m_sLower.Contains(word) && !source.Contains(word))
+				if (EDN_Words.Find(item.m_sLower, word, english[w]) < 0 && !source.Contains(word) && !EDN_Words.IsFiller(word))
 				{
 					match = false;
 					break;

@@ -974,6 +974,8 @@ class EDN_Model
 	protected static bool s_bReady;
 	protected static string s_sItems;
 	protected static int s_iRefused;
+	protected static float s_fYaw;
+	protected static float s_fPitch;
 
 	// One model per character, used again for every change: the game closes when a dressed character is deleted.
 	protected static ref map<string, IEntity> s_mModels = new map<string, IEntity>();
@@ -1105,7 +1107,45 @@ class EDN_Model
 
 		ItemPreviewManagerEntity manager = world.GetItemPreviewManager();
 		if (manager)
-			manager.SetPreviewItem(widget, s_Entity, null, true);
+			manager.SetPreviewItem(widget, s_Entity, TurnedLook(), true);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The camera of the inventory of the game, turned like the user wants it.
+	protected static PreviewRenderAttributes TurnedLook()
+	{
+		if (s_fYaw == 0 && s_fPitch == 0)
+			return null;
+
+		SCR_CharacterInventoryStorageComponent storage = SCR_CharacterInventoryStorageComponent.Cast(s_Entity.FindComponent(SCR_CharacterInventoryStorageComponent));
+		if (!storage || !storage.GetAttributes())
+			return null;
+
+		PreviewRenderAttributes look = PreviewRenderAttributes.Cast(storage.GetAttributes().FindAttribute(SCR_CharacterInventoryPreviewAttributes));
+		if (!look)
+			return null;
+
+		look.ResetDeltaRotation();
+		look.RotateItemCamera(Vector(s_fPitch, s_fYaw, 0), "-60 -180 0", "60 180 0");
+		return look;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void Turn(float yaw, float pitch)
+	{
+		s_fYaw += yaw;
+		if (s_fYaw > 180)
+			s_fYaw -= 360;
+		else if (s_fYaw < -180)
+			s_fYaw += 360;
+		s_fPitch = Math.Clamp(s_fPitch + pitch, -30, 30);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void FaceFront()
+	{
+		s_fYaw = 0;
+		s_fPitch = 0;
 	}
 
 	//------------------------------------------------------------------------------------------------

@@ -51,7 +51,7 @@ class EDN_Item
 	int m_iBoardVehicle;	// triggers: and the vehicle
 	int m_iClass;		// units: configured soldier it is (see EDN_Soldiers), 0 = as the prefab
 	ref array<int> m_aOffer = {};	// props: configured soldiers the box offers to the players
-	int m_iOfferUse = 3;	// props: 1 a player takes the equipment, 2 the soldier joins the player, 3 both
+	int m_iOfferUse = 1;	// props: 1 a player takes the equipment, 2 the soldier joins the player, 3 both
 	bool m_bMissing;	// its prefab could not be loaded (the mod is not active): kept so that saving does not lose it
 	int m_iType;		// triggers: 0 area, 1 destruction of objects (no area)
 	bool m_bAll;		// triggers: every watched unit / object must match, not just one
@@ -967,6 +967,16 @@ class EDN_Scenario
 		if (point && Replication.IsServer())
 			point.SetSpawnPointEnabled_S(false);
 
+		if (HasFixedSound(entity))
+		{
+			PersistenceSystem saves = PersistenceSystem.GetInstance();
+			if (saves)
+				saves.StopTracking(entity, true);
+			SCR_EntityHelper.DeleteEntityAndChildren(entity);
+			return;
+		}
+		Silence(entity);
+
 		if (SCR_ChimeraCharacter.Cast(entity))
 			SetAI(entity, false);
 		TakeOwnership(entity);
@@ -988,6 +998,74 @@ class EDN_Scenario
 		}
 
 		entity.ClearFlags(EntityFlags.VISIBLE | EntityFlags.ACTIVE, true);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static ref map<string, bool> s_mFixedSound = new map<string, bool>();
+
+	//------------------------------------------------------------------------------------------------
+	// Generators, clocks, lamps...: their sound stays at the place where they were made, even when they are moved away.
+	// Only deleting them ends it. Characters and vehicles do not have it.
+	static bool HasFixedSound(IEntity entity)
+	{
+		if (!entity || BaseGameEntity.Cast(entity))
+			return false;
+		if (entity.GetPrefabData() && PrefabHasFixedSound(entity.GetPrefabData().GetPrefabName()))
+			return true;
+
+		IEntity child = entity.GetChildren();
+		while (child)
+		{
+			if (HasFixedSound(child))
+				return true;
+			child = child.GetSibling();
+		}
+		return false;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The entity does not tell scripts about that component, its prefab does.
+	protected static bool PrefabHasFixedSound(string prefab)
+	{
+		if (prefab.IsEmpty())
+			return false;
+
+		bool known;
+		if (s_mFixedSound.Find(prefab, known))
+			return known;
+
+		Resource res = Resource.Load(prefab);
+		IEntitySource source;
+		if (res && res.IsValid())
+			source = SCR_BaseContainerTools.FindEntitySource(res);
+		for (int i = 0; source && i < source.GetComponentCount(); i++)
+		{
+			IEntityComponentSource component = source.GetComponent(i);
+			if (component && component.GetClassName().Contains("StaticSoundComponent"))
+				known = true;
+		}
+		s_mFixedSound.Insert(prefab, known);
+		return known;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void Silence(IEntity entity)
+	{
+		array<Managed> sounds = {};
+		entity.FindComponents(SndComponent, sounds);
+		foreach (Managed found : sounds)
+		{
+			SndComponent sound = SndComponent.Cast(found);
+			if (sound)
+				sound.TerminateAll();
+		}
+
+		IEntity child = entity.GetChildren();
+		while (child)
+		{
+			Silence(child);
+			child = child.GetSibling();
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1341,7 +1419,8 @@ class EDN_Scenario
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// After a drag only groups on foot are rebuilt; everything else is already where it was dropped.
+	// After a drag only groups on foot and things with a fixed sound are made again; everything else is already where
+	// it was dropped.
 	static void Settle(EDN_Item item)
 	{
 		if (!item)
@@ -1349,8 +1428,23 @@ class EDN_Scenario
 
 		if (item.m_iCat == EDN_ECat.GROUP && item.m_iVehicle <= 0)
 			Rebuild(item);
+		else if (item.m_iCat == EDN_ECat.OBJECT && HasFixedSound(item.m_Entity))
+			Rebuild(item);
 		else
 			ApplyLive(item);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Name of a placed object in the language of the editor. A name that the user gave stays as it is.
+	static string NameOf(EDN_Item item)
+	{
+		if (!item || item.m_iClass != 0 || item.m_iCat > EDN_ECat.OBJECT || !EDN_Lang.IsSpanish())
+			return item.m_sLabel;
+
+		int index = EDN_Palette.IndexOf(EDN_Palette.PathOf(item.m_sPrefab));
+		if (index < 0 || EDN_Palette.GetLabel(index) != item.m_sLabel)
+			return item.m_sLabel;
+		return EDN_Palette.Shown(index);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2532,6 +2626,15 @@ class EDN_Scenario
 		s_aHiddenPos.Clear();
 		s_aHiddenAngles.Clear();
 
+		if (EDN_History.Revert())
+		{
+			EDN_EdenGameMode session = EDN_EdenGameMode.GetEden();
+			if (session && session.IsSession())
+				GetGame().GetCallqueue().CallLater(LateClean, 2000, false);
+			Print(string.Format("[EDEN] STOP: back to the %1 objects of the start.", s_aItems.Count()), LogLevel.NORMAL);
+			return "STOP: what was changed during the mission was removed. REDO brings it back.";
+		}
+
 		// Vehicles first so that their occupants find them when they are seated again.
 		int restored = 0;
 		foreach (EDN_Item vehicle : s_aItems)
@@ -3527,7 +3630,9 @@ class EDN_Scenario
 				ParseIds(parts[38], item.m_aBoard);
 				item.m_iClass = parts[39].ToInt();
 				ParseIds(parts[40], item.m_aOffer);
-				item.m_iOfferUse = Math.ClampInt(parts[41].ToInt(), 1, 3);
+				// A thing that offers nobody yet starts like a new one.
+				if (!item.m_aOffer.IsEmpty())
+					item.m_iOfferUse = Math.ClampInt(parts[41].ToInt(), 1, 3);
 			}
 			return true;
 		}

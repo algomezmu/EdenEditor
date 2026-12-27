@@ -403,6 +403,8 @@ class EDN_Palette
 		text.Replace("_", " ");
 		array<string> words = {};
 		text.Split(" ", words, true);
+		array<ref array<string>> english = {};
+		EDN_Words.Meanings(words, english);
 		array<int> later = {};
 		int total = 0;
 		foreach (int i, string hay : s_aHay)
@@ -417,9 +419,11 @@ class EDN_Palette
 			bool match = true;
 			bool inName = true;
 			int nameLength = s_aLabel[i].Length();
-			foreach (string word : words)
+			foreach (int w, string word : words)
 			{
-				int at = hay.IndexOf(word);
+				int at = EDN_Words.Find(hay, word, english[w]);
+				if (at < 0 && EDN_Words.IsFiller(word))
+					continue;
 				if (at < 0)
 				{
 					match = false;
@@ -542,6 +546,16 @@ class EDN_Palette
 		if (index < 0 || index >= s_aLabel.Count())
 			return string.Empty;
 		return s_aLabel[index];
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The name in the language of the editor. Orders, effects... are translated by EDN_Lang.
+	static string Shown(int index)
+	{
+		string label = GetLabel(index);
+		if (label.IsEmpty() || s_aCat[index] > EDN_ECat.OBJECT)
+			return label;
+		return EDN_Words.Name(label, s_aGroup[index].IsEmpty());
 	}
 
 	//------------------------------------------------------------------------------------------------
