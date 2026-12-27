@@ -1,0 +1,9 @@
+GameProject {
+ ID "EdenEditorEveron"
+ GUID "89276E9C29F94792"
+ TITLE "Eden Editor - Everon"
+ Dependencies {
+  "58D0FB3206B6F859"
+  "5F3A1C2B9D7E4A60"
+ }
+}

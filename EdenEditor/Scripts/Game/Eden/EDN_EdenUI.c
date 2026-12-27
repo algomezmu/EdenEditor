@@ -2194,11 +2194,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		float shareY = dy + 446;
 		MakeText(host, "Import and share", dx + 16, shareY, 300, 24, 14, false, new Color(1, 1, 1, 1));
 		float sw = (dw - 32 - 16) / 3;
-		MakeButton(host, "edn_dlg_sample", "SAMPLE MISSION", dx + 16, shareY + 28, sw, 30);
+		EDN_EdenGameMode mapMode = EDN_EdenGameMode.GetEden();
+		// The sample was made for Arland.
+		if (!mapMode || mapMode.GetMapName().IsEmpty())
+			MakeButton(host, "edn_dlg_sample", "SAMPLE MISSION", dx + 16, shareY + 28, sw, 30);
 		MakeButton(host, "edn_dlg_paste", "PASTE MISSION", dx + 16 + sw + 8, shareY + 28, sw, 30);
 		MakeButton(host, "edn_dlg_copy", "COPY MISSION", dx + 16 + (sw + 8) * 2, shareY + 28, sw, 30);
 		MakeText(host, "Mission files: copy the .edn file to the folder below and press REFRESH.", dx + 16, shareY + 66, dw - 32, 22, 12, false, new Color(0.6, 0.6, 0.6, 1));
-		MakeText(host, "Documents/My Games/ArmaReforger/profile/EdenScenarios", dx + 16, shareY + 86, dw - 32, 22, 12, false, new Color(0.9, 0.8, 0.5, 1));
+		MakeText(host, "Documents/My Games/ArmaReforger/profile/" + FilePath.StripPath(EDN_Scenario.SaveDir().Substring(9, EDN_Scenario.SaveDir().Length() - 9)), dx + 16, shareY + 86, dw - 32, 22, 12, false, new Color(0.9, 0.8, 0.5, 1));
 
 		MakeText(host, "Click a mission to select it. Saving over an existing name asks first.", dx + 16, dy + dh - 26, dw - 32, 22, 12, false, new Color(0.6, 0.6, 0.6, 1));
 	}

@@ -1,7 +1,10 @@
 EDN_EdenGameMode EDN_EdenGameMode1 {
  m_bSession 1
+ m_vCameraStart 4800 0 11700
+ m_sMapName "Everon"
  components {
   RplComponent "{5A1D3C7E92B04F10}" {
+   Streamable Disabled
   }
   SCR_RespawnSystemComponent "{5A1D3C7E92B04F11}" {
    m_SpawnLogic EDN_SessionSpawnLogic {
@@ -51,21 +54,21 @@ EDN_EdenGameMode EDN_EdenGameMode1 {
    }
   }
  }
- coords 2048 0 2048
+ coords 6400 0 6400
 }
-SCR_AIWorld AIWorld1 : "{01DC74137CFDDB6A}Prefabs/AI/SCR_AIWorld_Arland.et" {
+SCR_AIWorld AIWorld1 : "{70CCCF16487C927F}Prefabs/AI/SCR_AIWorld_Eden.et" {
  components {
   NavmeshWorldComponent "{5584F30E67F617AD}" {
    NavmeshSettings NavmeshWorld "{50FC63BEBE3973C5}" {
     NavmeshFilesConfig BaseNavmeshFilesConfig "{60B8A2995A7E8BC2}" {
-     NavmeshFile "{D8EF7131FB31AF97}worlds/GameMaster/Navmeshes/GM_Arland.nmn"
+     NavmeshFile "{AD5F99CD7C59D5E0}worlds/GameMaster/Navmeshes/GM_Eden.nmn"
     }
    }
   }
   NavmeshWorldComponent "{5584F30EEFEE1223}" {
    NavmeshSettings ChimeraNavmeshWorld "{50FC63BEBE3973C5}" {
     NavmeshFilesConfig BaseNavmeshFilesConfig "{60B8A299509CF377}" {
-     NavmeshFile "{A0AEEB1E7EF474FA}worlds/GameMaster/Navmeshes/GM_Arland_vehicles.nmn"
+     NavmeshFile "{C35ECF3276824654}worlds/GameMaster/Navmeshes/GM_Eden_vehicles.nmn"
     }
    }
   }

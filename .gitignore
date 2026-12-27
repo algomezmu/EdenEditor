@@ -1,2 +1,16 @@
-# Written again by Workbench when it opens the project
+*.bak
+.vscode/
+logs/
+
+# Only the projects and the guides are in the repository. Add a line for every new map.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+!/docs/
+!/EdenEditor/
+!/EdenEditorEveron/
+
+# Written again by Workbench when it opens a project
 resourceDatabase.rdb

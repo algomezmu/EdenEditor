@@ -20,6 +20,14 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 	[Attribute("0")]
 	protected bool m_bSession;
 
+	// Worlds other than Arland: where the camera starts, and the name added to the folder of the missions. The
+	// places of a mission only make sense on its own map.
+	[Attribute("2000 0 2000", UIWidgets.Coords)]
+	protected vector m_vCameraStart;
+
+	[Attribute("")]
+	protected string m_sMapName;
+
 	protected CameraBase m_Camera;
 	protected ref EDN_FreeCam m_FreeCam;
 
@@ -74,6 +82,13 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 	bool IsSession()
 	{
 		return m_bSession;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Empty on Arland, the first map of the editor.
+	string GetMapName()
+	{
+		return m_sMapName;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1009,7 +1024,7 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		string source = "the mission baked into the addon";
 		if (lines.IsEmpty())
 		{
-			source = "$profile:EdenScenarios/mission.edn";
+			source = EDN_Scenario.SaveDir() + "/mission.edn";
 			EDN_Scenario.ReadFileLines(source, lines);
 		}
 
@@ -1803,8 +1818,8 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		}
 
 		BaseWorld world = GetGame().GetWorld();
-		float x = 2000;
-		float z = 2000;
+		float x = m_vCameraStart[0];
+		float z = m_vCameraStart[2];
 		float ground = Math.Max(world.GetSurfaceY(x, z), 0);
 		vector pos = Vector(x, ground + 60, z);
 

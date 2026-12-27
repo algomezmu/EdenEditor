@@ -2158,7 +2158,12 @@ class EDN_Scenario
 			}
 		}
 
-		GetGame().GetWorld().QueryEntitiesBySphere(Vector(2048, 0, 2048), 3200, CollectStale, null, EQueryEntitiesFlags.ALL);
+		vector mins;
+		vector maxs;
+		GetGame().GetWorld().GetBoundBox(mins, maxs);
+		vector middle = (mins + maxs) * 0.5;
+		middle[1] = 0;
+		GetGame().GetWorld().QueryEntitiesBySphere(middle, vector.Distance(mins, maxs) * 0.5 + 200, CollectStale, null, EQueryEntitiesFlags.ALL);
 
 		PersistenceSystem system = PersistenceSystem.GetInstance();
 		int removed = 0;
@@ -3350,7 +3355,17 @@ class EDN_Scenario
 	//------------------------------------------------------------------------------------------------
 	protected static string NamePath(string name)
 	{
-		return string.Format("%1/%2.edn", SAVE_DIR, name);
+		return string.Format("%1/%2.edn", SaveDir(), name);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Every map has its own folder of missions.
+	static string SaveDir()
+	{
+		EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
+		if (mode && !mode.GetMapName().IsEmpty())
+			return SAVE_DIR + "_" + mode.GetMapName();
+		return SAVE_DIR;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -3363,7 +3378,7 @@ class EDN_Scenario
 	static void GetNames(notnull array<string> names)
 	{
 		array<string> lines = {};
-		ReadFileLines(SAVE_DIR + "/index.txt", lines);
+		ReadFileLines(SaveDir() + "/index.txt", lines);
 		foreach (string line : lines)
 		{
 			string name = CleanName(line);
@@ -3384,11 +3399,11 @@ class EDN_Scenario
 	// Files that somebody dropped in the folder. Returns how many are new.
 	static int ScanFolder()
 	{
-		FileIO.MakeDirectory(SAVE_DIR);
+		FileIO.MakeDirectory(SaveDir());
 		array<string> names = {};
 		GetNames(names);
 		EDN_FileNames lister = new EDN_FileNames();
-		FileIO.FindFiles(lister.OnFile, SAVE_DIR, ".edn");
+		FileIO.FindFiles(lister.OnFile, SaveDir(), ".edn");
 		int added = 0;
 		foreach (string name : lister.m_aNames)
 		{
@@ -3451,8 +3466,8 @@ class EDN_Scenario
 	//------------------------------------------------------------------------------------------------
 	protected static void WriteIndex(notnull array<string> names)
 	{
-		FileIO.MakeDirectory(SAVE_DIR);
-		FileHandle fh = FileIO.OpenFile(SAVE_DIR + "/index.txt", FileMode.WRITE);
+		FileIO.MakeDirectory(SaveDir());
+		FileHandle fh = FileIO.OpenFile(SaveDir() + "/index.txt", FileMode.WRITE);
 		if (!fh)
 			return;
 
@@ -3473,7 +3488,7 @@ class EDN_Scenario
 		if (name == "mission")
 			return "Save failed: \"mission\" is reserved for EXPORT, pick another name.";
 
-		FileIO.MakeDirectory(SAVE_DIR);
+		FileIO.MakeDirectory(SaveDir());
 		string path = NamePath(name);
 		FileHandle fh = FileIO.OpenFile(path, FileMode.WRITE);
 		if (!fh)
@@ -3528,8 +3543,8 @@ class EDN_Scenario
 		array<string> lines = {};
 		BuildLines(lines);
 
-		FileIO.MakeDirectory(SAVE_DIR);
-		string path = SAVE_DIR + "/mission.edn";
+		FileIO.MakeDirectory(SaveDir());
+		string path = SaveDir() + "/mission.edn";
 		FileHandle fh = FileIO.OpenFile(path, FileMode.WRITE);
 		if (!fh)
 			return "Export failed: cannot write " + path;
