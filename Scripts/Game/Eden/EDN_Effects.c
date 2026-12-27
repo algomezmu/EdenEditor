@@ -2,10 +2,25 @@
 // single units and vehicles (dead units, locked vehicles). Triggers launch effects by id; every effect
 // can also be fired by hand from the editor to test it.
 
+// One source of smoke. Smoke that lasts is lit again every time the grenade burns out.
+class EDN_Smoke
+{
+	int m_iId;				// effect item it belongs to, negative = none
+	int m_iKind;
+	vector m_vPos;
+	bool m_bLasts;
+	int m_iSeconds;			// how long it has been burning
+	EntityID m_Entity;		// an id, not a pointer: the engine deletes a stopped smoke by itself
+}
+
 class EDN_Effects
 {
 	protected static ref array<EntityID> s_aSpawned = {};
-	protected static ref array<EntityID> s_aSmoke = {};	// ids, not pointers: the engine deletes a stopped smoke by itself
+	protected static ref array<ref EDN_Smoke> s_aSmoke = {};	// the smoke this machine shows
+	protected static ref array<ref EDN_Smoke> s_aBurning = {};	// server: smoke that lasts, for players who join late
+	protected static int s_iLoose = -1;		// numbers of smoke that belongs to no effect item
+	protected static float s_fSmoke;
+	protected static const int BURN_SECONDS = 60;
 
 	//------------------------------------------------------------------------------------------------
 	static int KindCount()
@@ -89,16 +104,26 @@ class EDN_Effects
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected static void SpawnAt(string path, vector pos, int kind)
+	protected static void SpawnAt(string path, vector pos, int kind, int id = 0, bool lasts = false)
 	{
 		// Smoke is only a particle the players look at: the server tells the clients and spawns nothing itself.
 		if (!SmokeParticle(kind).IsEmpty())
 		{
+			if (id == 0)
+				id = s_iLoose--;
+			if (lasts)
+			{
+				EDN_Smoke burning = new EDN_Smoke();
+				burning.m_iId = id;
+				burning.m_iKind = kind;
+				burning.m_vPos = pos;
+				s_aBurning.Insert(burning);
+			}
 			EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
 			if (mode)
-				mode.PlaySmoke(kind, pos);
+				mode.PlaySmoke(id, kind, pos, lasts);
 			else
-				SpawnSmokeLocal(kind, pos);
+				StartSmoke(id, kind, pos, lasts);
 			return;
 		}
 
@@ -134,12 +159,54 @@ class EDN_Effects
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Every machine with a screen spawns its own smoke (a dedicated server never does).
-	static void SpawnSmokeLocal(int kind, vector pos)
+	// Every machine with a screen makes its own smoke (a dedicated server never does).
+	static void StartSmoke(int id, int kind, vector pos, bool lasts)
 	{
 		if (System.IsConsoleApp())
 			return;
 
+		EndSmoke(id);
+		EDN_Smoke smoke = new EDN_Smoke();
+		smoke.m_iId = id;
+		smoke.m_iKind = kind;
+		smoke.m_vPos = pos;
+		smoke.m_bLasts = lasts;
+		s_aSmoke.Insert(smoke);
+		Light(smoke);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Every frame on every machine with a screen.
+	static void Update(float timeSlice)
+	{
+		s_fSmoke += timeSlice;
+		if (s_fSmoke < 1)
+			return;
+
+		s_fSmoke = 0;
+		for (int i = s_aSmoke.Count() - 1; i >= 0; i--)
+		{
+			// The particles go on for minutes: a grenade is over after one.
+			s_aSmoke[i].m_iSeconds++;
+			if (!s_aSmoke[i].m_bLasts && s_aSmoke[i].m_iSeconds >= BURN_SECONDS)
+			{
+				EndSmoke(s_aSmoke[i].m_iId);
+				continue;
+			}
+			if (GetGame().GetWorld().FindEntityByID(s_aSmoke[i].m_Entity))
+				continue;
+			if (s_aSmoke[i].m_bLasts)
+				Light(s_aSmoke[i]);
+			else
+				s_aSmoke.RemoveOrdered(i);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static void Light(EDN_Smoke smoke)
+	{
+		int kind = smoke.m_iKind;
+		vector pos = smoke.m_vPos;
 		ResourceName name = EDN_Scenario.Resolve(KindPrefab(kind));
 		if (name.IsEmpty())
 			return;
@@ -158,7 +225,7 @@ class EDN_Effects
 		Math3D.MatrixCopy(mat, params.Transform);
 
 		IEntity entity = GetGame().SpawnEntityPrefabLocal(res, GetGame().GetWorld(), params);
-		Print(string.Format("[EDEN] Smoke spawned at %1 -> %2", pos, entity), LogLevel.NORMAL);
+		Print(string.Format("[EDEN] Smoke %1 of kind %2 at %3 -> %4", smoke.m_iId, kind, pos, entity), LogLevel.NORMAL);
 		ParticleEffectEntity particle = ParticleEffectEntity.Cast(entity);
 		if (!particle)
 		{
@@ -170,20 +237,101 @@ class EDN_Effects
 		particle.SetEffectPath(SmokeParticle(kind));
 		particle.SetDeleteWhenStopped(true);
 		particle.Play();
-		s_aSmoke.Insert(particle.GetID());
+		smoke.m_Entity = particle.GetID();
 	}
 
 	//------------------------------------------------------------------------------------------------
 	// Stop() on a smoke crashes the game natively, so the entity is only hidden and parked.
 	static void ClearSmokeLocal()
 	{
-		foreach (EntityID id : s_aSmoke)
+		foreach (EDN_Smoke smoke : s_aSmoke)
 		{
-			IEntity smoke = GetGame().GetWorld().FindEntityByID(id);
-			if (smoke)
-				EDN_Scenario.DeleteEntity(smoke);
+			IEntity entity = GetGame().GetWorld().FindEntityByID(smoke.m_Entity);
+			if (entity)
+				EDN_Scenario.DeleteEntity(entity);
 		}
 		s_aSmoke.Clear();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void EndSmoke(int id)
+	{
+		for (int i = s_aSmoke.Count() - 1; i >= 0; i--)
+		{
+			if (s_aSmoke[i].m_iId != id)
+				continue;
+
+			IEntity entity = GetGame().GetWorld().FindEntityByID(s_aSmoke[i].m_Entity);
+			if (entity)
+				EDN_Scenario.DeleteEntity(entity);
+			s_aSmoke.RemoveOrdered(i);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Server: a player who joined while the mission runs sees the smoke that is there.
+	static void TellLate(int playerId)
+	{
+		SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerManager().GetPlayerController(playerId));
+		if (!pc || pc == GetGame().GetPlayerController())
+			return;
+
+		foreach (EDN_Smoke burning : s_aBurning)
+		{
+			pc.EDN_SendSmoke(burning.m_iId, burning.m_iKind, burning.m_vPos);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// A single white smoke, for the smoke cover waypoint.
+	static void Puff(vector pos)
+	{
+		SpawnAt(string.Empty, pos, 0);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static bool IsSmoke(int kind)
+	{
+		return kind >= 0 && kind <= 4;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// An effect starts with the mission when nothing else launches it.
+	static bool StartsAlone(EDN_Item fx)
+	{
+		if (fx.m_iCat != EDN_ECat.EFFECT || fx.m_iActivation != 0)
+			return false;
+
+		for (int i = 0; i < EDN_Scenario.Count(); i++)
+		{
+			EDN_Item trigger = EDN_Scenario.Get(i);
+			if (trigger.m_iCat == EDN_ECat.TRIGGER && trigger.m_aFx.Find(fx.m_iId) >= 0)
+				return false;
+		}
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Server: placed or changed while the mission runs. Shells and explosions wait for FIRE NOW or a trigger, so that
+	// nothing blows up while it is being placed.
+	static void Changed(EDN_Item fx)
+	{
+		Forget(fx.m_iId);
+		if (StartsAlone(fx) && (IsSmoke(fx.m_iFx) || fx.m_iFx == 7))
+			Launch(fx);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void Forget(int id)
+	{
+		for (int i = s_aBurning.Count() - 1; i >= 0; i--)
+		{
+			if (s_aBurning[i].m_iId == id)
+				s_aBurning.RemoveOrdered(i);
+		}
+		EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
+		if (mode)
+			mode.EndSmoke(id);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -192,6 +340,14 @@ class EDN_Effects
 	{
 		if (!fx || fx.m_iCat != EDN_ECat.EFFECT)
 			return;
+
+		// The mission runs on the server: it has to fire there, for everybody.
+		EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
+		if (mode && mode.IsRemoteEditor() && EDN_Scenario.IsPlaying())
+		{
+			mode.AskServer(EDN_ECmd.FIRE, fx.m_iId);
+			return;
+		}
 
 		string path = KindPrefab(fx.m_iFx);
 		if (!EDN_Scenario.IsPlaying() && path.Contains("Explosion"))
@@ -202,7 +358,7 @@ class EDN_Effects
 
 		if (!IsBarrage(fx.m_iFx))
 		{
-			SpawnAt(path, fx.m_vPos, fx.m_iFx);
+			SpawnAt(path, fx.m_vPos, fx.m_iFx, fx.m_iId, EDN_Scenario.IsPlaying() && fx.m_fDelay == 0 && IsSmoke(fx.m_iFx));
 			return;
 		}
 
@@ -214,7 +370,7 @@ class EDN_Effects
 			float dist = Math.Sqrt(Math.RandomFloat(0, 1)) * fx.m_fRadius;
 			vector pos = fx.m_vPos + Vector(Math.Cos(angle) * dist, 0, Math.Sin(angle) * dist);
 			delay += Math.RandomInt(600, 2200);
-			GetGame().GetCallqueue().CallLater(SpawnAt, delay, false, path, pos, fx.m_iFx);
+			GetGame().GetCallqueue().CallLater(SpawnAt, delay, false, path, pos, fx.m_iFx, 0, false);
 		}
 		Print(string.Format("[EDEN] Effect %1: %2 shells over %3 ms", KindName(fx.m_iFx), shells, delay), LogLevel.NORMAL);
 	}
@@ -223,9 +379,15 @@ class EDN_Effects
 	// Removes what the effects left behind and stops barrages that are still coming.
 	static void Cleanup()
 	{
-		GetGame().GetCallqueue().Remove(SpawnAt);
-
 		EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
+		if (mode && mode.IsRemoteEditor() && EDN_Scenario.IsPlaying())
+		{
+			mode.AskServer(EDN_ECmd.CLEARFX, 0);
+			return;
+		}
+
+		GetGame().GetCallqueue().Remove(SpawnAt);
+		s_aBurning.Clear();
 		if (mode)
 			mode.ClearSmoke();
 		else
@@ -278,6 +440,25 @@ class EDN_Effects
 	}
 
 	//------------------------------------------------------------------------------------------------
+	static void UnlockVehicle(IEntity vehicle)
+	{
+		SCR_BaseLockComponent lock = SCR_BaseLockComponent.Cast(vehicle.FindComponent(SCR_BaseLockComponent));
+		if (lock)
+			lock.SetLocked(false);
+
+		BaseCompartmentManagerComponent manager = BaseCompartmentManagerComponent.Cast(vehicle.FindComponent(BaseCompartmentManagerComponent));
+		if (!manager)
+			return;
+
+		array<BaseCompartmentSlot> slots = {};
+		manager.GetCompartments(slots);
+		foreach (BaseCompartmentSlot slot : slots)
+		{
+			slot.SetCompartmentAccessible(true);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
 	static void OnPlay()
 	{
 		for (int i = 0; i < EDN_Scenario.Count(); i++)
@@ -292,6 +473,11 @@ class EDN_Effects
 				LockVehicle(item.m_Entity);
 		}
 		EDN_Markers.OnPlay();
+		for (int e = 0; e < EDN_Scenario.Count(); e++)
+		{
+			if (StartsAlone(EDN_Scenario.Get(e)))
+				Launch(EDN_Scenario.Get(e));
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------

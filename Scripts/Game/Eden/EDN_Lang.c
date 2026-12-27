@@ -198,6 +198,33 @@ class EDN_Lang
 	protected static void BuildTable()
 	{
 		// Whole sentences first: the single words below would translate parts of them.
+		Add("mission files: copy the .edn file to the folder below and press refresh.", "Archivos de misión: copia el .edn en la carpeta de abajo y pulsa ACTUALIZAR.");
+		Add("the clipboard has no mission: copy the whole text of the file first.", "El portapapeles no tiene una misión: copia antes todo el texto del archivo.");
+		Add("the mission you have open will be replaced: press again to go on.", "Se sustituirá la misión que tienes abierta: pulsa otra vez para seguir.");
+		Add("to launch it later, pick it in the window of a trigger.", "Para lanzarlo más tarde, elígelo en la ventana de un trigger.");
+		Add("the mission is running: press stop first.", "La misión está en marcha: pulsa PARAR antes.");
+		Add("stop the mission first (it is running).", "Para antes la misión (está en marcha).");
+		Add("stop the mission first.", "Para antes la misión.");
+		Add("paste the text in a message or a file.", "Pega el texto en un mensaje o un archivo.");
+		Add("documents/my games/armareforger/profile/edenscenarios", "Documentos/My Games/ArmaReforger/profile/EdenScenarios");
+		Add("one grenade (about a minute)", "UNA GRANADA (un minuto más o menos)");
+		Add("only by hand or a trigger", "SOLO A MANO O CON UN TRIGGER");
+		Add("until the mission ends", "HASTA QUE ACABE LA MISIÓN");
+		Add("when its trigger fires", "CUANDO SALTE SU TRIGGER");
+		Add("with the mission", "CON LA MISIÓN");
+		Add("import and share", "Importar y compartir");
+		Add("sample mission", "MISIÓN DE EJEMPLO");
+		Add("paste mission", "PEGAR MISIÓN");
+		Add("copy mission", "COPIAR MISIÓN");
+		Add("imported mission", "Misión importada");
+		Add("effects removed.", "Efectos quitados.");
+		Add("live edit", "EDICIÓN EN VIVO");
+		Add("smoke lasts", "EL HUMO DURA");
+		Add("stays there:", "SE QUEDA:");
+		Add("as usual", "LO NORMAL");
+		Add("save keeps it.", "GUARDAR la conserva.");
+		Add("starts", "EMPIEZA");
+		Add("always", "SIEMPRE");
 		Add("click the vehicle and the units or groups that get into it. the vehicle waits for them. click empty ground (or right-click) when done.", "Haz clic en el vehículo y en las unidades o grupos que suben a él. El vehículo los espera. Clic en suelo vacío (o clic derecho) al terminar.");
 		Add("no soldiers yet. press new, choose a character on the right and change what he wears and carries.", "Aún no hay soldados. Pulsa NUEVO, elige un personaje a la derecha y cambia lo que viste y lleva.");
 		Add("the files are on this pc, in profile/edensoldiers. importing adds to the list and changes nothing that is there.", "Los archivos están en este PC, en profile/EdenSoldiers. Importar añade a la lista y no cambia lo que ya hay.");

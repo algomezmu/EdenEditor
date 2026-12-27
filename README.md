@@ -16,6 +16,9 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
    - Place at least one **spawn point** (SYSTEMS tab), otherwise players cannot join.
 4. **SAVE** stores the mission under a name; **MISSIONS** loads, overwrites or deletes saves; **NEW** starts an empty one.
    - Missions are stored in the host's profile folder (`EdenScenarios`), so they stay on your PC.
+   - **Import a mission file:** copy the `.edn` file to `Documents/My Games/ArmaReforger/profile/EdenScenarios` (when you play from Workbench, `ArmaReforgerWorkbench` instead of `ArmaReforger`), open MISSIONS and press REFRESH. The file name can have letters without accents, digits, spaces, `_` and `-`, 32 at most.
+   - **COPY MISSION** and **PASTE MISSION** do the same with the clipboard.
+   - **SAMPLE MISSION** loads "Operation Red Smoke", a complete mission on Arland to play and to look at.
 5. **LANG** switches the interface between English and Spanish.
 
 ## 3. Test it yourself: PLAY AS
@@ -30,7 +33,10 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
 2. Press **START**. Everyone deploys on the mission's spawn points.
 3. To play yourself as a normal soldier, press **JOIN**. Double-press **Backspace** to look around with the editor camera: the mission goes on, and your soldier stays where you left him, standing still (he can be hit). The first button of the bar is then **BACK TO SOLDIER** and puts you back in him. If he died, you appear on a spawn point again.
 4. PLAY AS is switched off while the mission runs. **STOP** ends the mission for everybody: the players go back to the waiting screen, and appear again at the next START. It restores the editor state so you can keep editing. A trigger set to END MISSION also ends it.
-5. While the mission runs, the editor is view-only.
+5. While the mission runs, the admin can leave his soldier, go back to the editor and **keep editing**: add, move, change and delete anything. The players see it at once.
+   - What you change stays in the mission after STOP. One UNDO after STOP takes all of it back.
+   - LOAD, NEW, UNDO, REDO, PLAY AS and CLEAN MAP wait until STOP.
+   - Artillery and explosions that you add during the mission wait for FIRE NOW or a trigger.
 - A **Spawn Point (any faction)** puts the players on the side of the nearest soldiers (within 200 m, as placed in the editor). Without soldiers around it is BLUFOR. To choose the side yourself, right-click the spawn point, FACTION.
 - **Right-click an object in the list on the left** to take the camera to it.
 
@@ -38,6 +44,15 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
 
 - **Hidden units:** place a trigger and open its window (EDIT...). Under **REVEAL UNITS** press PICK IN VIEW and click the units or groups that must stay hidden. They vanish when the mission starts and appear where you placed them when the trigger fires. Picking one unit of a group takes the whole group.
 - **Equipment in props:** select a prop (crate, box) and press EQUIPMENT... (or right-click, EQUIPMENT...). Search the catalog, click an item to add it (once; X removes it). Arsenal boxes offer exactly the listed items, unlimited and free of supplies, for every player; other props get one of each item in their inventory when the mission starts. COPY LIST / PASTE LIST move the list through the clipboard or profile/EdenEquipment.txt (one prefab per line). Props without an inventory ignore the list.
+
+### Effects and waypoints with a time
+
+- An effect starts with the mission, unless a trigger launches it. In its window, STARTS can be changed to "only by hand or a trigger".
+- Smoke lasts until the mission ends, or one grenade (about a minute): SMOKE LASTS in its window.
+- Right click a waypoint, STAYS THERE: how long the group stays at Wait, Defend, Scout, Search and Destroy, Suppress, Observation Post, Smoke cover and Heal.
+- **Smoke cover**: up to three soldiers throw smoke grenades at the point. They get one if they have none.
+- **Heal**: the group treats the wounded of its side within 25 m, one every few seconds.
+- **Attack**: the route goes on when no enemy is left within 80 m.
 
 ## 6. Finding objects, and objects of other mods
 

@@ -12,7 +12,11 @@ enum EDN_ECmd
 	PLAYAS,		// take over the unit with item index "arg"
 	EXITPLAY,	// back from PLAY AS to the editor
 	CLEAN,		// remove what is left on the map (units of old runs, saved by the server)
-	LOOK		// where the editor camera is while the mission runs
+	LOOK,		// where the editor camera is while the mission runs
+	CHANGE,		// a chunk of what the editor changed while the mission runs
+	CHANGED,	// all of it was sent
+	FIRE,		// fires the effect with number "arg" now
+	CLEARFX		// removes the smoke and what the effects left
 }
 
 class EDN_ArsenalEntry
@@ -167,6 +171,30 @@ modded class SCR_PlayerController
 		EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
 		if (mode)
 			mode.ServerCommand(GetPlayerId(), cmd, arg, text);
+	}
+
+	// Server -> the editor client: where the units are now (see EDN_Live).
+	void EDN_SendPlaces(string text)
+	{
+		Rpc(EDN_RpcPlaces, text);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void EDN_RpcPlaces(string text)
+	{
+		EDN_Live.ReadPlaces(text);
+	}
+
+	// Server -> a player who joined late: smoke that is still burning.
+	void EDN_SendSmoke(int id, int kind, vector pos)
+	{
+		Rpc(EDN_RpcSmoke, id, kind, pos);
+	}
+
+	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+	protected void EDN_RpcSmoke(int id, int kind, vector pos)
+	{
+		EDN_Effects.StartSmoke(id, kind, pos, true);
 	}
 
 	// Server -> the editor client: what the mission is doing (see EDN_EdenGameMode.OnServerState).

@@ -590,13 +590,23 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 
 	//------------------------------------------------------------------------------------------------
 	// Smoke is spawned by every client itself (the server tells them), never by a dedicated server.
-	void PlaySmoke(int kind, vector pos)
+	void PlaySmoke(int id, int kind, vector pos, bool lasts)
 	{
 		if (Replication.IsServer() && Replication.IsRunning())
-			Rpc(RpcDo_Smoke, kind, pos);
+			Rpc(RpcDo_Smoke, id, kind, pos, lasts);
 
 		if (!System.IsConsoleApp())
-			EDN_Effects.SpawnSmokeLocal(kind, pos);
+			EDN_Effects.StartSmoke(id, kind, pos, lasts);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	void EndSmoke(int id)
+	{
+		if (Replication.IsServer() && Replication.IsRunning())
+			Rpc(RpcDo_SmokeEnd, id);
+
+		if (!System.IsConsoleApp())
+			EDN_Effects.EndSmoke(id);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -611,9 +621,16 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 
 	//------------------------------------------------------------------------------------------------
 	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)]
-	protected void RpcDo_Smoke(int kind, vector pos)
+	protected void RpcDo_Smoke(int id, int kind, vector pos, bool lasts)
 	{
-		EDN_Effects.SpawnSmokeLocal(kind, pos);
+		EDN_Effects.StartSmoke(id, kind, pos, lasts);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	[RplRpc(RplChannel.Reliable, RplRcver.Broadcast)]
+	protected void RpcDo_SmokeEnd(int id)
+	{
+		EDN_Effects.EndSmoke(id);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -676,6 +693,8 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 	override void EOnFrame(IEntity owner, float timeSlice)
 	{
 		super.EOnFrame(owner, timeSlice);
+		if (!System.IsConsoleApp())
+			EDN_Effects.Update(timeSlice);
 
 		if (m_bSession)
 		{
@@ -882,7 +901,10 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		if (m_bSession && Replication.IsServer())
 			GetGame().GetCallqueue().CallLater(EDN_ArsenalSync.SendAll, 3000, false, playerId);
 		if (Replication.IsServer())
+		{
 			GetGame().GetCallqueue().CallLater(EDN_Boxes.TellLate, 3000, false, playerId);
+			GetGame().GetCallqueue().CallLater(EDN_Effects.TellLate, 3000, false, playerId);
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1021,6 +1043,14 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 
 		pc.EDN_Send(cmd, arg, string.Empty);
 		return "Sent to the server...";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	void AskServer(int cmd, int arg)
+	{
+		SCR_PlayerController pc = SCR_PlayerController.Cast(GetGame().GetPlayerController());
+		if (pc)
+			pc.EDN_Send(cmd, arg, string.Empty);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1213,6 +1243,18 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 			case EDN_ECmd.LOOK:
 				Srv_Look(playerId, text);
 				break;
+			case EDN_ECmd.CHANGE:
+				EDN_Live.Receive(text);
+				break;
+			case EDN_ECmd.CHANGED:
+				EDN_Live.Apply();
+				break;
+			case EDN_ECmd.FIRE:
+				EDN_Effects.Launch(EDN_Scenario.Find(arg));
+				break;
+			case EDN_ECmd.CLEARFX:
+				EDN_Effects.Cleanup();
+				break;
 		}
 	}
 
@@ -1294,6 +1336,7 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 			return;
 		}
 
+		EDN_Live.Drop();
 		m_bStarting = true;
 		m_bStopping = false;
 		m_bAdminPlays = false;
@@ -1301,7 +1344,7 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		m_bTestRun = playAs >= 0;
 		m_iPlayAsIndex = playAs;
 
-		Print("[EDEN] Session: " + EDN_Scenario.LoadLines(lines, "the editor"), LogLevel.NORMAL);
+		Print("[EDEN] Session: " + EDN_Scenario.LoadSame(lines, "the editor"), LogLevel.NORMAL);
 		GetGame().GetCallqueue().CallLater(Srv_BeginPlay, 1500, false);
 	}
 
@@ -1521,6 +1564,8 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 			m_fMaintain = 0;
 			EDN_Scenario.Maintain();
 		}
+		if (EDN_Scenario.IsPlaying() && !m_bAdminPlays && !m_bTestRun && m_iEditorId >= 0)
+			EDN_Live.SendPlaces(timeSlice, m_iEditorId);
 
 		if (!m_Possessed)
 			return;

@@ -49,6 +49,17 @@ class EDN_History
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// The mission starts: a change of a moment ago is kept first.
+	static void Commit()
+	{
+		if (!s_bPending || System.IsConsoleApp())
+			return;
+
+		s_bPending = false;
+		Keep();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected static void Keep()
 	{
 		string state = State();

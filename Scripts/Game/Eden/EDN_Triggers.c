@@ -311,6 +311,7 @@ class EDN_Triggers
 		EDN_Scenario.HideLate();
 		EDN_Crew.Update(INTERVAL);
 		EDN_Boarding.Update(INTERVAL);
+		EDN_Orders.Update(INTERVAL);
 		for (int i = 0; i < EDN_Scenario.Count(); i++)
 		{
 			EDN_Item trigger = EDN_Scenario.Get(i);

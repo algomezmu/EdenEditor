@@ -154,6 +154,10 @@ class EDN_Soldiers
 		if (!soldier)
 			return;
 
+		// In a running mission the soldiers who are out there keep what they have.
+		if (EDN_Scenario.IsPlaying())
+			return;
+
 		for (int i = 0; i < EDN_Scenario.Count(); i++)
 		{
 			EDN_Item item = EDN_Scenario.Get(i);
@@ -228,6 +232,30 @@ class EDN_Soldiers
 		s_aList.Insert(soldier);
 		s_iNextId = Math.Max(s_iNextId, soldier.m_iId + 1);
 		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The editor changed a soldier while the mission runs: he takes the place of the old one.
+	static bool Replace(notnull array<string> parts)
+	{
+		if (parts.IsEmpty() || parts[0] != "SOLDIER")
+			return false;
+
+		EDN_Soldier soldier = Parse(parts);
+		if (!soldier)
+			return true;
+
+		int at = s_aList.Find(Find(soldier.m_iId));
+		if (at < 0)
+			return Load(parts);
+		s_aList[at] = soldier;
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void Drop(int id)
+	{
+		s_aList.RemoveItem(Find(id));
 	}
 
 	//------------------------------------------------------------------------------------------------

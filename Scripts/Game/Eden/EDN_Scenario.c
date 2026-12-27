@@ -32,7 +32,7 @@ class EDN_Item
 	int m_iLink;		// waypoint: id of the unit / group it is assigned to; trigger: id of the waypoint it releases
 	int m_iVehicle;		// units: id of the vehicle the unit sits in, 0 = on foot
 	float m_fRadius = 25;	// triggers: radius in metres
-	int m_iActivation;	// triggers: see EDN_Triggers.ActivationName
+	int m_iActivation;	// triggers: see EDN_Triggers.ActivationName; effects: 0 starts with the mission unless a trigger uses it, 1 only by a trigger or by hand
 	int m_iEffect;		// triggers: see EDN_Triggers.EffectName
 	int m_iMessage;		// triggers: index of the preset message
 	bool m_bOnce = true;	// triggers: fire only once
@@ -55,7 +55,7 @@ class EDN_Item
 	bool m_bMissing;	// its prefab could not be loaded (the mod is not active): kept so that saving does not lose it
 	int m_iType;		// triggers: 0 area, 1 destruction of objects (no area)
 	bool m_bAll;		// triggers: every watched unit / object must match, not just one
-	float m_fDelay;		// triggers: seconds between the condition and the effects
+	float m_fDelay;		// triggers: seconds between the condition and the effects; waypoints: seconds they wait there (0 = as usual, -1 = for good); smoke: 0 lasts, 1 burns out
 	string m_sText;		// triggers: custom message; markers: the text on the map
 	int m_iFx;		// effects: kind (see EDN_Effects), markers: icon / colour
 	int m_iCount;		// effects: number of shells
@@ -66,6 +66,13 @@ class EDN_Item
 	ref array<int> m_aLootQty = {};
 	bool m_bHeld;		// vehicles: the simulation is switched off while editing
 	IEntity m_Entity;
+	IEntity m_Running;	// the entity that already takes part in the running mission (another one was made since: it still has to join)
+	vector m_vLive;		// editor client of a dedicated server: where the server says it is now
+	bool m_bLive;
+	bool m_bGone;		// the same: it is dead or destroyed
+	AIGroup m_Route;	// waypoints: the group that got it for this run
+	string m_sLootDone;	// props: the equipment that was put in when the mission started
+	int m_iHoldTick;	// waypoints with a job of the editor: see EDN_Orders
 	ref array<IEntity> m_aHeld = {};	// group items: members already frozen in edit mode
 	ref array<vector> m_aHeldPos = {};	// and the place each one is held at
 }
@@ -181,10 +188,31 @@ class EDN_Scenario
 					if (other.m_iVehicle == item.m_iVehicle)
 						seat++;
 				}
-				return vehicle.m_vPos + Vector(0, 4.4 + seat * 0.65, 0);
+				return At(vehicle) + Vector(0, 4.4 + seat * 0.65, 0);
 			}
 		}
-		return item.m_vPos + Vector(0, 2.4, 0);
+		return At(item) + Vector(0, 2.4, 0);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Where an item is now: while the mission runs, units and vehicles are no longer where they were placed.
+	static vector At(EDN_Item item)
+	{
+		if (!s_bPlaying || (item.m_iCat != EDN_ECat.UNIT && item.m_iCat != EDN_ECat.GROUP && item.m_iCat != EDN_ECat.VEHICLE))
+			return item.m_vPos;
+
+		if (!Replication.IsServer())
+		{
+			if (item.m_bLive)
+				return item.m_vLive;
+			return item.m_vPos;
+		}
+
+		array<IEntity> units = {};
+		GetUnits(item.m_Entity, units);
+		if (units.IsEmpty() || s_aHiddenOwner.Find(item.m_iId) >= 0)
+			return item.m_vPos;
+		return units[0].GetOrigin();
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -455,12 +483,20 @@ class EDN_Scenario
 		if (IsDataOnly(item))
 			return true;
 
-		Resource res = EDN_Names.Load(item.m_sPrefab);
+		ResourceName prefab = item.m_sPrefab;
+		if (item.m_iCat == EDN_ECat.WAYPOINT)
+			prefab = EDN_Orders.EntityPrefab(item);
+
+		Resource res = EDN_Names.Load(prefab);
 		if (!res || !res.IsValid())
 		{
 			Print("[EDEN] Spawn: cannot load prefab " + item.m_sPrefab, LogLevel.ERROR);
 			return false;
 		}
+
+		// The mission runs on the server: it makes the real one, a preview here would be a second copy.
+		if (s_bPlaying && !Replication.IsServer())
+			return true;
 
 		EntitySpawnParams params = new EntitySpawnParams();
 		params.TransformMode = ETransformMode.WORLD;
@@ -490,6 +526,8 @@ class EDN_Scenario
 
 		if (item.m_iCat == EDN_ECat.SYSTEM)
 			ApplySpawnPoint(item);
+		else if (item.m_iCat == EDN_ECat.WAYPOINT)
+			EDN_Orders.Prepare(item);
 
 		// Group members can appear a moment after the group itself, so freeze a little later.
 		if (!s_bPlaying)
@@ -608,7 +646,7 @@ class EDN_Scenario
 		float rad = vehicle.m_fYaw / Math.RAD2DEG;
 		vector right = Vector(Math.Cos(rad), 0, -Math.Sin(rad));
 		vector back = Vector(-Math.Sin(rad), 0, -Math.Cos(rad));
-		vector pos = vehicle.m_vPos + right * 3.5 + back * (index * 1.2);
+		vector pos = At(vehicle) + right * 3.5 + back * (index * 1.2);
 		pos[1] = GetGame().GetWorld().GetSurfaceY(pos[0], pos[2]);
 		return pos;
 	}
@@ -641,7 +679,7 @@ class EDN_Scenario
 			unit.m_iVehicle = 0;
 			if (vehicle)
 				unit.m_vPos = BesideVehicle(vehicle, i);
-			Respawn(unit);
+			Rebuild(unit);
 		}
 		return leaving.Count();
 	}
@@ -690,12 +728,33 @@ class EDN_Scenario
 	// everybody = false: only the driver and the gunners.
 	static int FillCrew(EDN_Item vehicle, bool everybody)
 	{
-		if (!vehicle || !vehicle.m_Entity || vehicle.m_iCat != EDN_ECat.VEHICLE)
+		if (!vehicle || vehicle.m_iCat != EDN_ECat.VEHICLE)
+			return 0;
+
+		// While the mission runs on a server there is no vehicle here: a copy far away tells which seats it has.
+		IEntity car = vehicle.m_Entity;
+		int taken = 0;
+		if (!car && s_bPlaying && !Replication.IsServer())
+		{
+			Resource carRes = EDN_Names.Load(vehicle.m_sPrefab);
+			if (!carRes || !carRes.IsValid())
+				return 0;
+
+			EntitySpawnParams carParams = new EntitySpawnParams();
+			carParams.TransformMode = ETransformMode.WORLD;
+			vector carMat[4];
+			Math3D.MatrixIdentity4(carMat);
+			carMat[3] = ParkPosition() + Vector(12, 0, 12);
+			Math3D.MatrixCopy(carMat, carParams.Transform);
+			car = GetGame().SpawnEntityPrefabLocal(carRes, GetGame().GetWorld(), carParams);
+			taken = CrewCount(vehicle);
+		}
+		if (!car)
 			return 0;
 
 		int side = vehicle.m_iSide;
 		if (side < 0 || side > 3)
-			side = SideOfEntity(vehicle.m_Entity);
+			side = SideOfEntity(car);
 
 		int group = 0;
 		foreach (EDN_Item mate : s_aItems)
@@ -715,13 +774,18 @@ class EDN_Scenario
 			group = s_iNextGroup++;
 
 		array<BaseCompartmentSlot> seats = {};
-		EDN_Crew.GetSeats(vehicle.m_Entity, seats);
+		EDN_Crew.GetSeats(car, seats);
 		int count = 0;
 		foreach (BaseCompartmentSlot seat : seats)
 		{
 			int kind = EDN_Crew.KindOf(seat);
 			if (!EDN_Crew.IsFree(seat) || (!everybody && kind == EDN_Crew.SEAT_CARGO))
 				continue;
+			if (taken > 0)
+			{
+				taken--;
+				continue;
+			}
 
 			string label;
 			string prefab;
@@ -743,6 +807,8 @@ class EDN_Scenario
 			s_aItems.Insert(unit);
 			count++;
 		}
+		if (car != vehicle.m_Entity)
+			DeleteEntity(car);
 		CleanGroups();
 		return count;
 	}
@@ -1282,16 +1348,31 @@ class EDN_Scenario
 			return;
 
 		if (item.m_iCat == EDN_ECat.GROUP && item.m_iVehicle <= 0)
-			Respawn(item);
+			Rebuild(item);
 		else
 			ApplyLive(item);
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// Made again after a change of its settings. In a running mission it stays where it has got to.
 	static void Respawn(EDN_Item item)
 	{
 		if (!item)
 			return;
+
+		vector placed = item.m_vPos;
+		item.m_vPos = At(item);
+		Rebuild(item);
+		item.m_vPos = placed;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void Rebuild(EDN_Item item)
+	{
+		if (!item)
+			return;
+		if (s_bPlaying && item.m_iCat == EDN_ECat.WAYPOINT)
+			TakeBack(item);
 
 		// Occupants cannot survive their vehicle being deleted: respawn them with it.
 		array<EDN_Item> occupants = {};
@@ -1301,7 +1382,8 @@ class EDN_Scenario
 			{
 				if (other.m_iVehicle == item.m_iId)
 				{
-					other.m_vPos = item.m_vPos;
+					if (!s_bPlaying)
+						other.m_vPos = item.m_vPos;
 					occupants.Insert(other);
 				}
 			}
@@ -1330,6 +1412,7 @@ class EDN_Scenario
 			if (item.m_iVehicle > 0)
 				continue;
 
+			item.m_vPos = At(item);
 			item.m_fYaw = Math.Repeat(item.m_fYaw + deltaDeg, 360);
 			Settle(item);
 		}
@@ -1343,6 +1426,8 @@ class EDN_Scenario
 
 		int id = item.m_iId;
 		int outside = 0;
+		if (s_bPlaying)
+			LeaveRun(item);
 		ref EDN_Item keep = item;	// the list holds the only other reference
 
 		// The crew leaves before the vehicle goes away.
@@ -1352,7 +1437,7 @@ class EDN_Scenario
 				Despawn(crew);
 		}
 		Despawn(item);
-		s_aItems.RemoveItem(item);
+		s_aItems.RemoveItemOrdered(item);	// the order is the one of the waypoints
 
 		foreach (EDN_Item other : s_aItems)
 		{
@@ -1362,7 +1447,7 @@ class EDN_Scenario
 			{
 				other.m_iVehicle = 0;
 				other.m_vPos = BesideVehicle(item, outside);
-				Respawn(other);
+				Rebuild(other);
 				outside++;
 			}
 			if (other.m_iTarget == id)
@@ -2388,9 +2473,11 @@ class EDN_Scenario
 		if (s_bPlaying)
 			return "Already playing.";
 
+		EDN_History.Commit();
 		s_bPlaying = true;
 		EDN_Triggers.OnPlay();
 		EDN_Crew.OnPlay();
+		EDN_Orders.OnPlay();
 		BuildAIGroups();
 		foreach (EDN_Item item : s_aItems)
 		{
@@ -2412,10 +2499,15 @@ class EDN_Scenario
 			{
 				FreeSupplies(prop);
 				ApplyLoot(prop);
+				prop.m_sLootDone = LootText(prop);
 			}
 		}
 		HideForTriggers();
 		EDN_Boxes.OnPlay();
+		foreach (EDN_Item running : s_aItems)
+		{
+			running.m_Running = running.m_Entity;
+		}
 
 		string msg = string.Format("PLAY: %1 objects running.", s_aItems.Count());
 		Print("[EDEN] " + msg, LogLevel.NORMAL);
@@ -2509,9 +2601,11 @@ class EDN_Scenario
 		if (s_bPlaying)
 			return;
 
+		EDN_History.Commit();
 		s_bPlaying = true;
 		foreach (EDN_Item item : s_aItems)
 		{
+			item.m_bLive = false;
 			Despawn(item);
 		}
 	}
@@ -2638,6 +2732,7 @@ class EDN_Scenario
 			}
 
 			targetGroup.AddWaypoint(waypoint);
+			wp.m_Route = targetGroup;
 			Print(string.Format("[EDEN] Waypoint %1 given to %2", wp.m_iId, target.m_iId), LogLevel.NORMAL);
 		}
 
@@ -2782,6 +2877,7 @@ class EDN_Scenario
 			return false;
 
 		group.AddWaypoint(waypoint);
+		wp.m_Route = group;
 		s_mGate.Remove(waypointId);
 		Print(string.Format("[EDEN] Waypoint %1 released", waypointId), LogLevel.NORMAL);
 
@@ -2797,7 +2893,10 @@ class EDN_Scenario
 
 				AIWaypoint nextWaypoint = AIWaypoint.Cast(nextItem.m_Entity);
 				if (nextWaypoint)
+				{
 					group.AddWaypoint(nextWaypoint);
+					nextItem.m_Route = group;
+				}
 			}
 			s_mFollow.Remove(waypointId);
 		}
@@ -3058,7 +3157,7 @@ class EDN_Scenario
 				ch = "_";
 			result += ch;
 		}
-		result.Trim();
+		result = result.Trim();
 		if (result.Length() > 32)
 			result = result.Substring(0, 32);
 		return result;
@@ -3095,6 +3194,73 @@ class EDN_Scenario
 			if (names.Find(legacy) < 0 && Exists(legacy))
 				names.Insert(legacy);
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Files that somebody dropped in the folder. Returns how many are new.
+	static int ScanFolder()
+	{
+		FileIO.MakeDirectory(SAVE_DIR);
+		array<string> names = {};
+		GetNames(names);
+		EDN_FileNames lister = new EDN_FileNames();
+		FileIO.FindFiles(lister.OnFile, SAVE_DIR, ".edn");
+		int added = 0;
+		foreach (string name : lister.m_aNames)
+		{
+			// "mission" is the one of EXPORT.
+			if (name.IsEmpty() || name == "mission" || names.Find(name) >= 0)
+				continue;
+
+			// The list only takes names that the editor could have given.
+			if (CleanName(name) != name)
+			{
+				Print("[EDEN] Mission file skipped, rename it (letters, digits, space, _ and -, 32 at most): " + name, LogLevel.WARNING);
+				continue;
+			}
+			names.Insert(name);
+			added++;
+		}
+		if (added > 0)
+			WriteIndex(names);
+		return added;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The scenario as text, for the clipboard.
+	static string ExportText()
+	{
+		array<string> lines = {};
+		BuildLines(lines);
+		string text;
+		foreach (string line : lines)
+		{
+			text += line + "\n";
+		}
+		return text;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// A mission that comes as text: the clipboard or a sample. Nothing changes when the text is no mission.
+	static bool ImportText(string text, string name)
+	{
+		text.Replace("\r", "");
+		array<string> raw = {};
+		text.Split("\n", raw, true);
+		array<string> lines = {};
+		foreach (string line : raw)
+		{
+			array<string> parts = {};
+			line.Split(";", parts, false);
+			if (parts.Count() >= 11 && parts[0].ToInt() > 0 || parts.Count() > 2 && parts[0] == "SOLDIER")
+				lines.Insert(line);
+		}
+		if (lines.IsEmpty())
+			return false;
+
+		LoadLines(lines, name);
+		s_sName = CleanName(name);
+		return true;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -3292,6 +3458,104 @@ class EDN_Scenario
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// One line of a scenario, with the numbers it was written with. False when it is no object.
+	protected static bool ParseItem(notnull array<string> parts, notnull EDN_Item item)
+	{
+		if (parts.Count() >= 11)
+		{
+			item.m_iId = parts[0].ToInt();
+			item.m_sPrefab = parts[1];
+			item.m_sLabel = parts[2];
+			item.m_vPos = Vector(parts[3].ToFloat(), parts[4].ToFloat(), parts[5].ToFloat());
+			item.m_fYaw = parts[6].ToFloat();
+			item.m_iCat = parts[7].ToInt();
+			item.m_iSide = parts[8].ToInt();
+			item.m_iGroup = parts[9].ToInt();
+			item.m_iLink = parts[10].ToInt();
+
+			if (parts.Count() >= 17)
+			{
+				item.m_iVehicle = parts[11].ToInt();
+				item.m_fRadius = parts[12].ToFloat();
+				item.m_iActivation = parts[13].ToInt();
+				item.m_iEffect = parts[14].ToInt();
+				item.m_iMessage = parts[15].ToInt();
+				item.m_bOnce = parts[16].ToInt() != 0;
+			}
+
+			if (parts.Count() >= 22)
+			{
+				item.m_iStance = parts[17].ToInt();
+				item.m_iSpeed = parts[18].ToInt();
+				item.m_iBehavior = parts[19].ToInt();
+				item.m_iTarget = parts[20].ToInt();
+				item.m_sLoadout = parts[21];
+			}
+
+			if (parts.Count() >= 32)
+			{
+				item.m_bDead = parts[22].ToInt() != 0;
+				item.m_bLocked = parts[23].ToInt() != 0;
+				item.m_iType = parts[24].ToInt();
+				ParseIds(parts[25], item.m_aWatch);
+				item.m_bAll = parts[26].ToInt() != 0;
+				item.m_fDelay = parts[27].ToFloat();
+				item.m_sText = parts[28];
+				ParseIds(parts[29], item.m_aFx);
+				item.m_iFx = parts[30].ToInt();
+				item.m_iCount = parts[31].ToInt();
+			}
+
+			if (parts.Count() >= 34)
+			{
+				ParseIds(parts[32], item.m_aHide);
+				ParseLoot(parts[33], item);
+			}
+
+			if (parts.Count() >= 36)
+			{
+				item.m_iCrew = Math.ClampInt(parts[34].ToInt(), 0, 3);
+				item.m_iSeat = Math.ClampInt(parts[35].ToInt(), 0, 3);
+			}
+
+			if (parts.Count() >= 37)
+				ParseIds(parts[36], item.m_aDrop);
+
+			if (parts.Count() >= 42)
+			{
+				item.m_iBoardVehicle = parts[37].ToInt();
+				ParseIds(parts[38], item.m_aBoard);
+				item.m_iClass = parts[39].ToInt();
+				ParseIds(parts[40], item.m_aOffer);
+				item.m_iOfferUse = Math.ClampInt(parts[41].ToInt(), 1, 3);
+			}
+			return true;
+		}
+
+		if (parts.Count() < 6)
+			return false;
+
+		// Format of the first prototype: prefab;label;x;y;z;yaw
+		item.m_sPrefab = parts[0];
+		item.m_sLabel = parts[1];
+		item.m_vPos = Vector(parts[2].ToFloat(), parts[3].ToFloat(), parts[4].ToFloat());
+		item.m_fYaw = parts[5].ToFloat();
+		item.m_iCat = GuessCat(item.m_sPrefab);
+		item.m_iSide = GuessSide(item.m_sPrefab);
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The same objects with the same numbers, for the server: the editor keeps sending changes to them.
+	static string LoadSame(notnull array<string> lines, string source)
+	{
+		s_bKeepIds = true;
+		string result = LoadLines(lines, source);
+		s_bKeepIds = false;
+		return result;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// Replaces the scenario with the objects described by the lines (Save / Export format).
 	static string LoadLines(notnull array<string> lines, string source)
 	{
@@ -3315,115 +3579,37 @@ class EDN_Scenario
 				continue;
 
 			EDN_Item item = new EDN_Item();
-			item.m_iId = s_iNextId++;
-			int oldId = 0;
-			int oldLink = 0;
-			int oldVehicle = 0;
-			int oldTarget = 0;
-
-			if (parts.Count() >= 11)
-			{
-				oldId = parts[0].ToInt();
-				item.m_sPrefab = parts[1];
-				item.m_sLabel = parts[2];
-				item.m_vPos = Vector(parts[3].ToFloat(), parts[4].ToFloat(), parts[5].ToFloat());
-				item.m_fYaw = parts[6].ToFloat();
-				item.m_iCat = parts[7].ToInt();
-				item.m_iSide = parts[8].ToInt();
-				int oldGroup = parts[9].ToInt();
-				oldLink = parts[10].ToInt();
-
-				if (parts.Count() >= 17)
-				{
-					oldVehicle = parts[11].ToInt();
-					item.m_fRadius = parts[12].ToFloat();
-					item.m_iActivation = parts[13].ToInt();
-					item.m_iEffect = parts[14].ToInt();
-					item.m_iMessage = parts[15].ToInt();
-					item.m_bOnce = parts[16].ToInt() != 0;
-				}
-
-				if (parts.Count() >= 22)
-				{
-					item.m_iStance = parts[17].ToInt();
-					item.m_iSpeed = parts[18].ToInt();
-					item.m_iBehavior = parts[19].ToInt();
-					oldTarget = parts[20].ToInt();
-					item.m_sLoadout = parts[21];
-				}
-
-				if (parts.Count() >= 32)
-				{
-					item.m_bDead = parts[22].ToInt() != 0;
-					item.m_bLocked = parts[23].ToInt() != 0;
-					item.m_iType = parts[24].ToInt();
-					ParseIds(parts[25], item.m_aWatch);
-					item.m_bAll = parts[26].ToInt() != 0;
-					item.m_fDelay = parts[27].ToFloat();
-					item.m_sText = parts[28];
-					ParseIds(parts[29], item.m_aFx);
-					item.m_iFx = parts[30].ToInt();
-					item.m_iCount = parts[31].ToInt();
-				}
-
-				if (parts.Count() >= 34)
-				{
-					ParseIds(parts[32], item.m_aHide);
-					ParseLoot(parts[33], item);
-				}
-
-				if (parts.Count() >= 36)
-				{
-					item.m_iCrew = Math.ClampInt(parts[34].ToInt(), 0, 3);
-					item.m_iSeat = Math.ClampInt(parts[35].ToInt(), 0, 3);
-				}
-
-				if (parts.Count() >= 37)
-					ParseIds(parts[36], item.m_aDrop);
-
-				if (parts.Count() >= 42)
-				{
-					item.m_iBoardVehicle = parts[37].ToInt();
-					ParseIds(parts[38], item.m_aBoard);
-					item.m_iClass = parts[39].ToInt();
-					ParseIds(parts[40], item.m_aOffer);
-					item.m_iOfferUse = Math.ClampInt(parts[41].ToInt(), 1, 3);
-				}
-
-				if (s_bKeepIds && oldId > 0)
-				{
-					item.m_iId = oldId;
-					s_iNextId = Math.Max(s_iNextId, oldId + 1);
-				}
-
-				if (oldGroup > 0)
-				{
-					int newGroup;
-					if (!groupMap.Find(oldGroup, newGroup))
-					{
-						if (s_bKeepIds)
-							newGroup = oldGroup;
-						else
-							newGroup = s_iNextGroup;
-						s_iNextGroup = Math.Max(s_iNextGroup, newGroup + 1);
-						groupMap.Insert(oldGroup, newGroup);
-					}
-					item.m_iGroup = newGroup;
-				}
-			}
-			else if (parts.Count() >= 6)
-			{
-				// Format of the first prototype: prefab;label;x;y;z;yaw
-				item.m_sPrefab = parts[0];
-				item.m_sLabel = parts[1];
-				item.m_vPos = Vector(parts[2].ToFloat(), parts[3].ToFloat(), parts[4].ToFloat());
-				item.m_fYaw = parts[5].ToFloat();
-				item.m_iCat = GuessCat(item.m_sPrefab);
-				item.m_iSide = GuessSide(item.m_sPrefab);
-			}
-			else
-			{
+			if (!ParseItem(parts, item))
 				continue;
+
+			// The numbers of the text are translated once everything is there.
+			int oldId = item.m_iId;
+			int oldLink = item.m_iLink;
+			int oldVehicle = item.m_iVehicle;
+			int oldTarget = item.m_iTarget;
+			int oldGroup = item.m_iGroup;
+			item.m_iLink = 0;
+			item.m_iVehicle = 0;
+			item.m_iTarget = 0;
+			item.m_iGroup = 0;
+			if (s_bKeepIds && oldId > 0)
+				s_iNextId = Math.Max(s_iNextId, oldId + 1);
+			else
+				item.m_iId = s_iNextId++;
+
+			if (oldGroup > 0)
+			{
+				int newGroup;
+				if (!groupMap.Find(oldGroup, newGroup))
+				{
+					if (s_bKeepIds)
+						newGroup = oldGroup;
+					else
+						newGroup = s_iNextGroup;
+					s_iNextGroup = Math.Max(s_iNextGroup, newGroup + 1);
+					groupMap.Insert(oldGroup, newGroup);
+				}
+				item.m_iGroup = newGroup;
 			}
 
 			// An object of a mod that is not active stays in the scenario, without an entity.
@@ -3485,6 +3671,391 @@ class EDN_Scenario
 			msg = string.Format("Loaded %1 objects from %2. %3 of them belong to a mod that is not active: they are kept but not shown.", created.Count(), source, missing);
 		Print("[EDEN] " + msg, LogLevel.NORMAL);
 		return msg;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Changes while the mission runs (see EDN_Live)
+	//------------------------------------------------------------------------------------------------
+	// Server: takes over what the editor changed. "removed" holds numbers, "lines" the new and changed objects.
+	static void Change(notnull array<int> removed, notnull array<string> lines)
+	{
+		foreach (int gone : removed)
+		{
+			if (gone < 0)
+				EDN_Soldiers.Drop(-gone);
+			else
+				RemoveItem(Find(gone));
+		}
+
+		array<EDN_Item> changed = {};
+		foreach (string line : lines)
+		{
+			array<string> parts = {};
+			line.Split(";", parts, false);
+			if (EDN_Soldiers.Replace(parts))
+				continue;
+
+			ref EDN_Item wanted = new EDN_Item();
+			if (!ParseItem(parts, wanted) || wanted.m_iId <= 0)
+				continue;
+
+			EDN_Item item = Find(wanted.m_iId);
+			if (!item)
+			{
+				s_iNextId = Math.Max(s_iNextId, wanted.m_iId + 1);
+				s_iNextGroup = Math.Max(s_iNextGroup, wanted.m_iGroup + 1);
+				s_aItems.Insert(wanted);
+				if (!Spawn(wanted))
+					wanted.m_bMissing = true;
+				changed.Insert(wanted);
+				continue;
+			}
+			TakeOver(item, wanted);
+			changed.Insert(item);
+		}
+		foreach (EDN_Item touched : changed)
+		{
+			JoinRun(touched);
+		}
+		RefreshRun();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Hosted game: the editor already changed the object itself, only the run has to follow.
+	static void ChangeHere(EDN_Item item, string before)
+	{
+		if (!item)
+			return;
+
+		array<string> parts = {};
+		before.Split(";", parts, false);
+		if (item.m_iCat == EDN_ECat.TRIGGER)
+		{
+			item.m_bFired = false;
+			if (parts.Count() >= 34)
+			{
+				array<int> hidden = {};
+				ParseIds(parts[32], hidden);
+				foreach (int id : hidden)
+				{
+					if (item.m_aHide.Find(id) < 0)
+						RevealItem(Find(id));
+				}
+			}
+		}
+		else if (item.m_iCat == EDN_ECat.WAYPOINT && item.m_Running && item.m_Running == item.m_Entity)
+			Rebuild(item);
+		else if (item.m_iCat == EDN_ECat.UNIT && parts.Count() >= 11 && parts[9].ToInt() != item.m_iGroup)
+			item.m_Running = null;
+		JoinRun(item);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Copies the settings of the editor's version into an object of the running mission.
+	protected static void TakeOver(EDN_Item item, EDN_Item wanted)
+	{
+		bool moved = vector.DistanceSq(item.m_vPos, wanted.m_vPos) > 0.0004 || Math.AbsFloat(item.m_fYaw - wanted.m_fYaw) > 0.1;
+		bool boards = item.m_iVehicle == 0 && wanted.m_iVehicle > 0;
+		bool other = item.m_sPrefab != wanted.m_sPrefab || item.m_iClass != wanted.m_iClass;
+		if (item.m_iVehicle > 0 && (item.m_iVehicle != wanted.m_iVehicle || item.m_iSeat != wanted.m_iSeat))
+			other = true;
+		if (item.m_iCat == EDN_ECat.WAYPOINT && (moved || item.m_fDelay != wanted.m_fDelay || item.m_iLink != wanted.m_iLink))
+			other = true;
+		if (item.m_iGroup != wanted.m_iGroup)
+			item.m_Running = null;
+
+		// Somebody who died is not brought back by a change of his vehicle.
+		if (item.m_iCat == EDN_ECat.UNIT && item.m_iVehicle > 0 && !wanted.m_iVehicle && IsDestroyed(item))
+		{
+			other = false;
+			moved = false;
+		}
+
+		foreach (int hidden : item.m_aHide)
+		{
+			if (wanted.m_aHide.Find(hidden) < 0)
+				RevealItem(Find(hidden));
+		}
+
+		bool rearm = item.m_iCat == EDN_ECat.TRIGGER;
+		item.m_sPrefab = wanted.m_sPrefab;
+		item.m_sLabel = wanted.m_sLabel;
+		item.m_iSide = wanted.m_iSide;
+		item.m_vPos = wanted.m_vPos;
+		item.m_fYaw = wanted.m_fYaw;
+		item.m_iGroup = wanted.m_iGroup;
+		item.m_iLink = wanted.m_iLink;
+		item.m_iVehicle = wanted.m_iVehicle;
+		item.m_fRadius = wanted.m_fRadius;
+		item.m_iActivation = wanted.m_iActivation;
+		item.m_iEffect = wanted.m_iEffect;
+		item.m_iMessage = wanted.m_iMessage;
+		item.m_bOnce = wanted.m_bOnce;
+		item.m_iStance = wanted.m_iStance;
+		item.m_iSpeed = wanted.m_iSpeed;
+		item.m_iBehavior = wanted.m_iBehavior;
+		item.m_iTarget = wanted.m_iTarget;
+		item.m_sLoadout = wanted.m_sLoadout;
+		item.m_bDead = wanted.m_bDead;
+		item.m_bLocked = wanted.m_bLocked;
+		item.m_iCrew = wanted.m_iCrew;
+		item.m_iSeat = wanted.m_iSeat;
+		item.m_iBoardVehicle = wanted.m_iBoardVehicle;
+		item.m_iClass = wanted.m_iClass;
+		item.m_iOfferUse = wanted.m_iOfferUse;
+		item.m_iType = wanted.m_iType;
+		item.m_bAll = wanted.m_bAll;
+		item.m_fDelay = wanted.m_fDelay;
+		item.m_sText = wanted.m_sText;
+		item.m_iFx = wanted.m_iFx;
+		item.m_iCount = wanted.m_iCount;
+		item.m_aDrop.Copy(wanted.m_aDrop);
+		item.m_aBoard.Copy(wanted.m_aBoard);
+		item.m_aOffer.Copy(wanted.m_aOffer);
+		item.m_aWatch.Copy(wanted.m_aWatch);
+		item.m_aFx.Copy(wanted.m_aFx);
+		item.m_aHide.Copy(wanted.m_aHide);
+		item.m_aLootPrefab.Copy(wanted.m_aLootPrefab);
+		item.m_aLootQty.Copy(wanted.m_aLootQty);
+		if (rearm)
+			item.m_bFired = false;
+
+		if (item.m_iCat == EDN_ECat.SYSTEM)
+			ApplySpawnPoint(item);
+		if (IsDataOnly(item))
+			return;
+
+		if (other && !moved)
+			Respawn(item);
+		else if (other)
+			Rebuild(item);
+		else if (boards)
+			QueueSeat(item);
+		else if (moved)
+			Settle(item);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// An object that was added, changed or made again takes part in the running mission.
+	static void JoinRun(EDN_Item item)
+	{
+		if (!s_bPlaying || !item || !Replication.IsServer())
+			return;
+
+		if (item.m_iCat == EDN_ECat.EFFECT)
+		{
+			EDN_Effects.Changed(item);
+			return;
+		}
+		if (item.m_iCat == EDN_ECat.MARKER)
+		{
+			EDN_Markers.Changed(item);
+			return;
+		}
+		if (!item.m_Entity)
+			return;
+
+		bool fresh = item.m_Running != item.m_Entity;
+		item.m_Running = item.m_Entity;
+		if (item.m_iCat == EDN_ECat.WAYPOINT)
+		{
+			if (fresh)
+				HandOver(item);
+			return;
+		}
+		if (item.m_iCat == EDN_ECat.OBJECT)
+		{
+			string loot = LootText(item);
+			if (!fresh && loot == item.m_sLootDone)
+				return;
+
+			// What is inside cannot be told from what was put in: a changed list starts with an empty box.
+			if (!fresh)
+			{
+				Respawn(item);
+				item.m_Running = item.m_Entity;
+			}
+			item.m_sLootDone = loot;
+			FreeSupplies(item);
+			ApplyLoot(item);
+			return;
+		}
+		if (item.m_iCat == EDN_ECat.VEHICLE)
+		{
+			if (item.m_bLocked)
+				EDN_Effects.LockVehicle(item.m_Entity);
+			else if (!fresh)
+				EDN_Effects.UnlockVehicle(item.m_Entity);
+			return;
+		}
+		if (item.m_iCat != EDN_ECat.UNIT && item.m_iCat != EDN_ECat.GROUP)
+			return;
+
+		if (fresh && item.m_iCat == EDN_ECat.UNIT)
+			JoinGroup(item);
+		if (fresh)
+		{
+			foreach (EDN_Item waypoint : s_aItems)
+			{
+				if (waypoint.m_iCat == EDN_ECat.WAYPOINT && waypoint.m_iLink == item.m_iId && waypoint.m_Entity)
+				{
+					waypoint.m_Running = waypoint.m_Entity;
+					HandOver(waypoint);
+				}
+			}
+		}
+
+		// The members of a group appear one after another.
+		int wait = 0;
+		if (fresh && item.m_iCat == EDN_ECat.GROUP)
+			wait = 4000;
+		GetGame().GetCallqueue().CallLater(OrdersOf, wait, false, item);
+		if (item.m_bDead && item.m_iCat == EDN_ECat.UNIT && !IsDestroyed(item))
+			EDN_Effects.KillUnit(item.m_Entity);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static void OrdersOf(EDN_Item item)
+	{
+		if (!s_bPlaying || !item || !item.m_Entity)
+			return;
+
+		array<IEntity> units = {};
+		GetUnits(item.m_Entity, units);
+		foreach (IEntity unit : units)
+		{
+			ApplyOrders(unit, item, MaxCause());
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// A unit made during the mission: into the AI group of its editor group, or into one of its own.
+	protected static void JoinGroup(EDN_Item item)
+	{
+		SetAI(item.m_Entity, true);
+		SetDamage(item.m_Entity, true);
+		if (item.m_bDead)
+			return;
+
+		SCR_AIGroup group;
+		if (item.m_iGroup > 0)
+		{
+			foreach (EDN_Item mate : s_aItems)
+			{
+				if (mate == item || mate.m_iGroup != item.m_iGroup || !mate.m_Entity || mate.m_Running != mate.m_Entity)
+					continue;
+
+				group = SCR_AIGroup.Cast(GroupOf(mate));
+				if (group)
+					break;
+			}
+		}
+		if (!group)
+			group = SpawnRuntimeGroup(item);
+		if (group)
+			group.AddAgentFromControlledEntity(item.m_Entity);
+		Print(string.Format("[EDEN] %1 %2 joins the running mission", item.m_iId, item.m_sLabel), LogLevel.NORMAL);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// AI group of a unit or group of the mission.
+	static AIGroup GroupOf(EDN_Item item)
+	{
+		if (!item || !item.m_Entity)
+			return null;
+		if (item.m_iCat == EDN_ECat.GROUP)
+			return AIGroup.Cast(item.m_Entity);
+
+		AIControlComponent control = AIControlComponent.Cast(item.m_Entity.FindComponent(AIControlComponent));
+		if (!control || !control.GetControlAIAgent())
+			return null;
+		return control.GetControlAIAgent().GetParentGroup();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// A waypoint placed or changed during the mission goes to the end of the route of its unit.
+	protected static void HandOver(EDN_Item item)
+	{
+		AIWaypoint waypoint = AIWaypoint.Cast(item.m_Entity);
+		AIGroup group = GroupOf(Find(item.m_iLink));
+		if (!waypoint || !group)
+			return;
+
+		foreach (EDN_Item trigger : s_aItems)
+		{
+			if (trigger.m_iCat != EDN_ECat.TRIGGER || trigger.m_bFired || trigger.m_iEffect != EDN_Triggers.EFFECT_RELEASE || trigger.m_iLink != item.m_iId)
+				continue;
+
+			s_mGate.Set(item.m_iId, group);
+			return;
+		}
+
+		AIWaypointCycle cycle = AIWaypointCycle.Cast(waypoint);
+		if (cycle)
+		{
+			array<AIWaypoint> looped = {};
+			foreach (EDN_Item other : s_aItems)
+			{
+				if (other == item)
+					break;
+				if (other.m_iCat == EDN_ECat.WAYPOINT && other.m_iLink == item.m_iLink && AIWaypoint.Cast(other.m_Entity))
+					looped.Insert(AIWaypoint.Cast(other.m_Entity));
+			}
+			if (looped.IsEmpty())
+				return;
+			cycle.SetWaypoints(looped);
+		}
+		item.m_bFired = false;
+		item.m_iHoldTick = 0;
+		item.m_Route = group;
+		group.AddWaypoint(waypoint);
+		Print(string.Format("[EDEN] Waypoint %1 given to %2 during the mission", item.m_iId, item.m_iLink), LogLevel.NORMAL);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// An object is deleted during the mission: nobody may keep using it.
+	protected static void LeaveRun(EDN_Item item)
+	{
+		if (!Replication.IsServer())
+			return;
+
+		if (item.m_iCat == EDN_ECat.EFFECT)
+			EDN_Effects.Forget(item.m_iId);
+		else if (item.m_iCat == EDN_ECat.MARKER)
+			EDN_Markers.Forget(item.m_iId);
+		else if (item.m_iCat == EDN_ECat.TRIGGER)
+		{
+			foreach (int hidden : item.m_aHide)
+			{
+				RevealItem(Find(hidden));
+			}
+		}
+		else if (item.m_iCat == EDN_ECat.WAYPOINT)
+			TakeBack(item);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static void TakeBack(EDN_Item item)
+	{
+		AIWaypoint waypoint = AIWaypoint.Cast(item.m_Entity);
+		AIGroup group = item.m_Route;
+		item.m_Route = null;
+		s_mGate.Remove(item.m_iId);
+		if (!waypoint || !group)
+			return;
+
+		array<AIWaypoint> route = {};
+		group.GetWaypoints(route);
+		if (route.Find(waypoint) >= 0)
+			group.RemoveWaypoint(waypoint);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// What the boxes offer depends on several objects, so they are looked at together.
+	static void RefreshRun()
+	{
+		HideLate();
+		EDN_Boxes.Refresh();
 	}
 
 	//------------------------------------------------------------------------------------------------

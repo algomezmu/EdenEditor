@@ -4,6 +4,7 @@
 class EDN_Markers
 {
 	protected static ref array<ref SCR_MapMarkerBase> s_aPlaced = {};
+	protected static ref array<int> s_aOwner = {};		// item id of each one
 
 	//------------------------------------------------------------------------------------------------
 	static int KindCount()
@@ -59,6 +60,7 @@ class EDN_Markers
 		marker.SetCanBeRemovedByOwner(false);
 		manager.InsertStaticMarker(marker, !mission, mission);
 		s_aPlaced.Insert(marker);
+		s_aOwner.Insert(item.m_iId);
 		Print(string.Format("[EDEN] Marker \"%1\" at %2 %3 (mission %4)", Caption(item), mx, mz, mission), LogLevel.NORMAL);
 	}
 
@@ -94,5 +96,27 @@ class EDN_Markers
 			}
 		}
 		s_aPlaced.Clear();
+		s_aOwner.Clear();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Placed or changed while the mission runs.
+	static void Changed(EDN_Item item)
+	{
+		Forget(item.m_iId);
+		Insert(item);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void Forget(int id)
+	{
+		SCR_MapMarkerManagerComponent manager = SCR_MapMarkerManagerComponent.GetInstance();
+		int at = s_aOwner.Find(id);
+		if (at < 0 || !manager)
+			return;
+
+		manager.RemoveStaticMarker(s_aPlaced[at]);
+		s_aPlaced.RemoveOrdered(at);
+		s_aOwner.RemoveOrdered(at);
 	}
 }

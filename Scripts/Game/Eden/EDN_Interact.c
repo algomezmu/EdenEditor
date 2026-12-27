@@ -146,7 +146,7 @@ class EDN_Interact
 			SetStatus(EDN_History.Undo());
 		else if (Pressed(KeyCode.KC_Y))
 			SetStatus(EDN_History.Redo());
-		else if (Pressed(KeyCode.KC_D) && !EDN_Scenario.IsPlaying())
+		else if (Pressed(KeyCode.KC_D))
 			SetStatus(string.Format("Copied %1 object(s).", EDN_Scenario.DuplicateSelected()));
 		else
 			return false;
@@ -178,7 +178,7 @@ class EDN_Interact
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Delete key: removes the selection (not while the scenario plays).
+	// Delete key: removes the selection.
 	static void PollKeys()
 	{
 		if (EDN_EdenUI.IsDialogOpen())
@@ -196,7 +196,7 @@ class EDN_Interact
 		if (!input.GetActionTriggered("EditorActionDelete") && !input.GetActionTriggered("MapMarkerDelete"))
 			return;
 
-		if (EDN_Scenario.IsPlaying() || s_eDrag != EDN_EDrag.NONE || EDN_Scenario.SelectedCount() == 0)
+		if (s_eDrag != EDN_EDrag.NONE || EDN_Scenario.SelectedCount() == 0)
 			return;
 
 		s_bMenu = false;
@@ -226,9 +226,6 @@ class EDN_Interact
 		float moved = Math.Sqrt(Math.Pow(ux - s_fRightX, 2) + Math.Pow(uy - s_fRightY, 2));
 		int held = System.GetTickCount() - s_iRightTick;
 		if (moved > DRAG_THRESHOLD || held > 350)
-			return;
-
-		if (EDN_Scenario.IsPlaying())
 			return;
 
 		if (s_iArmed >= 0 || s_iLinkSource != 0)
@@ -390,7 +387,7 @@ class EDN_Interact
 			if (exclude && exclude.Find(item.m_iId) >= 0)
 				continue;
 
-			vector center = item.m_vPos + Vector(0, 1.5, 0);
+			vector center = EDN_Scenario.At(item) + Vector(0, 1.5, 0);
 			if (item.m_iVehicle > 0)
 				center = EDN_Scenario.MarkerPos(item);
 			float t = vector.Dot(center - start, dir);
@@ -411,14 +408,14 @@ class EDN_Interact
 	//------------------------------------------------------------------------------------------------
 	protected static float GizmoRadius(EDN_Item item)
 	{
-		return Math.Clamp(vector.Distance(s_vCam, item.m_vPos) * 0.08, 2, 20);
+		return Math.Clamp(vector.Distance(s_vCam, EDN_Scenario.At(item)) * 0.08, 2, 20);
 	}
 
 	//------------------------------------------------------------------------------------------------
 	protected static vector HandlePos(EDN_Item item, float radius)
 	{
 		float rad = item.m_fYaw / RAD2DEG;
-		return item.m_vPos + Vector(Math.Sin(rad) * radius, 0.3, Math.Cos(rad) * radius);
+		return EDN_Scenario.At(item) + Vector(Math.Sin(rad) * radius, 0.3, Math.Cos(rad) * radius);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -438,10 +435,6 @@ class EDN_Interact
 		ToUnits(x, y, ux, uy);
 		s_eDrag = EDN_EDrag.NONE;
 		CloseMenu();
-
-		// The mission is running: the editor only observes (STOP to edit).
-		if (EDN_Scenario.IsPlaying())
-			return;
 
 		if (s_iArmed >= 0)
 		{
@@ -523,20 +516,20 @@ class EDN_Interact
 		foreach (EDN_Item item : items)
 		{
 			s_aDragIds.Insert(item.m_iId);
-			s_aStartPos.Insert(item.m_vPos);
+			s_aStartPos.Insert(EDN_Scenario.At(item));
 			s_aStartYaw.Insert(item.m_fYaw);
 		}
 
 		vector grab;
-		if (!RayPlane(ux, uy, anchor.m_vPos[1], grab))
-			grab = anchor.m_vPos;
+		if (!RayPlane(ux, uy, EDN_Scenario.At(anchor)[1], grab))
+			grab = EDN_Scenario.At(anchor);
 
 		s_vGrab = grab;
-		s_fGrabAngle = Math.Atan2(grab[0] - anchor.m_vPos[0], grab[2] - anchor.m_vPos[2]) * RAD2DEG;
+		s_fGrabAngle = Math.Atan2(grab[0] - EDN_Scenario.At(anchor)[0], grab[2] - EDN_Scenario.At(anchor)[2]) * RAD2DEG;
 
 		if (mode == EDN_EDrag.ALTITUDE)
 		{
-			vector toCam = s_vCam - anchor.m_vPos;
+			vector toCam = s_vCam - EDN_Scenario.At(anchor);
 			toCam[1] = 0;
 			if (toCam.Length() < 0.01)
 				toCam = Vector(0, 0, 1);
@@ -544,8 +537,8 @@ class EDN_Interact
 			s_vPlaneNormal = toCam;
 
 			vector vgrab;
-			if (!RayVerticalPlane(ux, uy, anchor.m_vPos, s_vPlaneNormal, vgrab))
-				vgrab = anchor.m_vPos;
+			if (!RayVerticalPlane(ux, uy, EDN_Scenario.At(anchor), s_vPlaneNormal, vgrab))
+				vgrab = EDN_Scenario.At(anchor);
 			s_fGrabY = vgrab[1];
 		}
 	}
@@ -775,6 +768,7 @@ class EDN_Interact
 				float nz = start[2] + delta[2];
 				float offset = start[1] - world.GetSurfaceY(start[0], start[2]);
 				item.m_vPos = Vector(nx, world.GetSurfaceY(nx, nz) + offset, nz);
+				item.m_vLive = item.m_vPos;
 				EDN_Scenario.ApplyLive(item);
 			}
 		}
@@ -794,6 +788,7 @@ class EDN_Interact
 				vector from = s_aStartPos[k];
 				float ground = world.GetSurfaceY(from[0], from[2]);
 				lifted.m_vPos = Vector(from[0], Math.Max(from[1] + dy, ground), from[2]);
+				lifted.m_vLive = lifted.m_vPos;
 				EDN_Scenario.ApplyLive(lifted);
 			}
 		}
@@ -816,6 +811,8 @@ class EDN_Interact
 					yaw = Math.Round(yaw / 15) * 15;
 
 				rotated.m_fYaw = Math.Repeat(yaw, 360);
+				if (EDN_Scenario.IsPlaying() && rotated.m_iVehicle <= 0)
+					rotated.m_vPos = s_aStartPos[j];
 				EDN_Scenario.ApplyLive(rotated);
 			}
 		}
@@ -862,7 +859,7 @@ class EDN_Interact
 				if (leaves)
 				{
 					moved.m_iVehicle = 0;
-					EDN_Scenario.Respawn(moved);
+					EDN_Scenario.Rebuild(moved);
 				}
 				else
 					EDN_Scenario.Settle(moved);
@@ -912,7 +909,10 @@ class EDN_Interact
 			int color = EDN_Scenario.SectionColor(EDN_Scenario.SectionOf(item));
 			float radius = 0.4;
 			bool selected = EDN_Scenario.IsSelected(item.m_iId);
-			if (item.m_bDead && item.m_iCat == EDN_ECat.UNIT)
+			bool gone = item.m_bGone;
+			if (EDN_Scenario.IsPlaying() && Replication.IsServer() && (item.m_iCat == EDN_ECat.UNIT || item.m_iCat == EDN_ECat.GROUP || item.m_iCat == EDN_ECat.VEHICLE))
+				gone = EDN_Scenario.IsDestroyed(item);
+			if ((item.m_bDead && item.m_iCat == EDN_ECat.UNIT) || (gone && EDN_Scenario.IsPlaying()))
 				color = ARGB(200, 110, 110, 110);
 			else if (item.m_bLocked && item.m_iCat == EDN_ECat.VEHICLE)
 				color = ARGB(220, 255, 90, 90);
@@ -937,12 +937,12 @@ class EDN_Interact
 			}
 			EDN_Canvas.Dot(color, marker, radius, minPixels);
 			if (item.m_iVehicle > 0)
-				EDN_Canvas.Line(color, item.m_vPos + Vector(0, 2.4, 0), marker);
+				EDN_Canvas.Line(color, EDN_Scenario.At(item) + Vector(0, 2.4, 0), marker);
 			else
-				EDN_Canvas.Line(color, item.m_vPos + Vector(0, 0.2, 0), marker);
+				EDN_Canvas.Line(color, EDN_Scenario.At(item) + Vector(0, 0.2, 0), marker);
 			// Heading arrow on the ground
 			float rad = item.m_fYaw / RAD2DEG;
-			vector foot = item.m_vPos + Vector(0, 0.3, 0);
+			vector foot = EDN_Scenario.At(item) + Vector(0, 0.3, 0);
 			EDN_Canvas.Arrow(color, foot, foot + Vector(Math.Sin(rad) * 1.6, 0, Math.Cos(rad) * 1.6));
 
 			if (item.m_iCat == EDN_ECat.MARKER || item.m_iCat == EDN_ECat.EFFECT)
@@ -958,12 +958,12 @@ class EDN_Interact
 				circle = true;
 			if (circle)
 			{
-				vector circleStart = item.m_vPos + Vector(0, 0.5, item.m_fRadius);
+				vector circleStart = EDN_Scenario.At(item) + Vector(0, 0.5, item.m_fRadius);
 				vector circlePrev = circleStart;
 				for (int c = 1; c <= 48; c++)
 				{
 					float ca = c * 0.1308997;
-					vector circleNext = item.m_vPos + Vector(Math.Sin(ca) * item.m_fRadius, 0.5, Math.Cos(ca) * item.m_fRadius);
+					vector circleNext = EDN_Scenario.At(item) + Vector(Math.Sin(ca) * item.m_fRadius, 0.5, Math.Cos(ca) * item.m_fRadius);
 					EDN_Canvas.Line(color, circlePrev, circleNext);
 					circlePrev = circleNext;
 				}
@@ -975,7 +975,7 @@ class EDN_Interact
 				if (!leaders.Find(item.m_iGroup, leader))
 					leaders.Insert(item.m_iGroup, item);
 				else
-					EDN_Canvas.Line(ARGB(200, 255, 255, 255), leader.m_vPos + Vector(0, 2.4, 0), marker);
+					EDN_Canvas.Line(ARGB(200, 255, 255, 255), EDN_Scenario.At(leader) + Vector(0, 2.4, 0), marker);
 			}
 
 			if ((item.m_iCat == EDN_ECat.WAYPOINT || item.m_iCat == EDN_ECat.TRIGGER) && item.m_iLink != 0)
@@ -986,9 +986,9 @@ class EDN_Interact
 					// Waypoints of one unit / group form a chain: unit -> 1st -> 2nd -> ...
 					EDN_Item before;
 					if (item.m_iCat == EDN_ECat.WAYPOINT && lastWp.Find(item.m_iLink, before))
-						EDN_Canvas.Arrow(ARGB(255, 255, 150, 30), before.m_vPos + Vector(0, 2.4, 0), marker);
+						EDN_Canvas.Arrow(ARGB(255, 255, 150, 30), EDN_Scenario.At(before) + Vector(0, 2.4, 0), marker);
 					else
-						EDN_Canvas.Arrow(ARGB(255, 255, 150, 30), target.m_vPos + Vector(0, 2.4, 0), marker);
+						EDN_Canvas.Arrow(ARGB(255, 255, 150, 30), EDN_Scenario.At(target) + Vector(0, 2.4, 0), marker);
 
 					if (item.m_iCat == EDN_ECat.WAYPOINT)
 					{
@@ -997,7 +997,7 @@ class EDN_Interact
 						{
 							// A Cycle waypoint loops the route back to its first waypoint.
 							if (firstWp.Find(item.m_iLink, firstWaypoint))
-								EDN_Canvas.Arrow(ARGB(255, 255, 60, 255), marker, firstWaypoint.m_vPos + Vector(0, 3.2, 0));
+								EDN_Canvas.Arrow(ARGB(255, 255, 60, 255), marker, EDN_Scenario.At(firstWaypoint) + Vector(0, 3.2, 0));
 						}
 						else if (!firstWp.Find(item.m_iLink, firstWaypoint))
 						{
@@ -1052,7 +1052,7 @@ class EDN_Interact
 			if (selUnit.m_iCat != EDN_ECat.UNIT || selUnit.m_iGroup <= 0 || !EDN_Scenario.IsSelected(selUnit.m_iId))
 				continue;
 
-			vector selPos = selUnit.m_vPos + Vector(0, 2.4, 0);
+			vector selPos = EDN_Scenario.At(selUnit) + Vector(0, 2.4, 0);
 			bool firstOfGroup = !shownGroups.Contains(selUnit.m_iGroup);
 			shownGroups.Set(selUnit.m_iGroup, true);
 
@@ -1062,9 +1062,9 @@ class EDN_Interact
 				if (mate.m_iCat != EDN_ECat.UNIT || mate.m_iGroup != selUnit.m_iGroup)
 					continue;
 
-				vector matePos = mate.m_vPos + Vector(0, 2.4, 0);
+				vector matePos = EDN_Scenario.At(mate) + Vector(0, 2.4, 0);
 				if (firstOfGroup)
-					DrawGroupLink(matePos, mate.m_vPos, groupBlue, flags);
+					DrawGroupLink(matePos, EDN_Scenario.At(mate), groupBlue, flags);
 				if (mate.m_iId != selUnit.m_iId)
 					DrawGroupLink(selPos, matePos, groupBlue, flags);
 			}
@@ -1077,7 +1077,7 @@ class EDN_Interact
 			if (selGroup.m_iCat != EDN_ECat.GROUP || !selGroup.m_Entity || !EDN_Scenario.IsSelected(selGroup.m_iId))
 				continue;
 
-			vector groupPos = selGroup.m_vPos + Vector(0, 2.4, 0);
+			vector groupPos = EDN_Scenario.At(selGroup) + Vector(0, 2.4, 0);
 			array<IEntity> members = {};
 			EDN_Scenario.GetUnits(selGroup.m_Entity, members);
 			foreach (IEntity member : members)
@@ -1096,17 +1096,17 @@ class EDN_Interact
 		}
 
 		float ring = GizmoRadius(primary);
-		vector previous = primary.m_vPos + Vector(0, 0.3, ring);
+		vector previous = EDN_Scenario.At(primary) + Vector(0, 0.3, ring);
 		for (int p = 1; p <= 32; p++)
 		{
 			float a = p * 0.19634954;
-			vector current = primary.m_vPos + Vector(Math.Sin(a) * ring, 0.3, Math.Cos(a) * ring);
+			vector current = EDN_Scenario.At(primary) + Vector(Math.Sin(a) * ring, 0.3, Math.Cos(a) * ring);
 			EDN_Canvas.Line(ARGB(255, 255, 200, 0), previous, current);
 			previous = current;
 		}
 
 		vector handle = HandlePos(primary, ring);
-		EDN_Canvas.Line(ARGB(255, 255, 140, 0), primary.m_vPos + Vector(0, 0.3, 0), handle);
+		EDN_Canvas.Line(ARGB(255, 255, 140, 0), EDN_Scenario.At(primary) + Vector(0, 0.3, 0), handle);
 		EDN_Canvas.Dot(ARGB(255, 255, 120, 0), handle, ring * 0.12, 8);
 		EDN_Canvas.End();
 	}

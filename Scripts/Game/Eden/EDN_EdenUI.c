@@ -227,6 +227,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		s_Instance.PollSoldiers();
 		s_Instance.UpdatePreview();
 		EDN_History.Update();
+		EDN_Live.Update();
 
 		// START / STOP / end of the scenario change the top bar.
 		bool playing = EDN_Scenario.IsPlaying();
@@ -239,6 +240,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (EDN_Interact.ConsumeDirty())
 		{
 			EDN_History.Touch();
+			EDN_Live.Touch();
 			s_Instance.RebuildAll();
 		}
 	}
@@ -462,6 +464,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				labels.Insert("VEHICLE: UNLOCKED");
 			names.Insert("edn_cm_crew");
 			labels.Insert("SELECT CREW");
+		}
+		else if (primary.m_iCat == EDN_ECat.WAYPOINT && EDN_Orders.CanWait(primary))
+		{
+			names.Insert("edn_cm_wait");
+			labels.Insert("STAYS THERE: " + EDN_Orders.WaitName(primary.m_fDelay));
 		}
 		else if (primary.m_iCat == EDN_ECat.SYSTEM)
 		{
@@ -746,6 +753,18 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			EDN_Interact.s_bMenu = false;
 			OpenWindow(primary.m_iId);
 		}
+		else if (name == "edn_cm_wait")
+		{
+			float stay = EDN_Orders.NextWait(primary.m_fDelay);
+			foreach (EDN_Item stop : items)
+			{
+				if (EDN_Orders.CanWait(stop))
+				{
+					stop.m_fDelay = stay;
+					EDN_Orders.Prepare(stop);
+				}
+			}
+		}
 		else if (name == "edn_cm_fire")
 		{
 			EDN_Interact.s_bMenu = false;
@@ -813,7 +832,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 		string state = "EDITING";
 		if (EDN_Scenario.IsPlaying())
-			state = "PLAYING";
+			state = "LIVE EDIT";
 		MakeText(m_wRoot, state, w - 150, 0, 140, TOP_H, 16, true, new Color(1, 0.65, 0.15, 1));
 		MakeButton(m_wRoot, "edn_lang", EDN_Lang.ButtonLabel(), w - 260, 6, 100, bh);
 	}
@@ -1784,7 +1803,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		FrameSlot.SetSize(host, m_fW, m_fH);
 
 		float dw = 560;
-		float dh = 470;
+		float dh = 600;
 		float dx = (m_fW - dw) * 0.5;
 		float dy = (m_fH - dh) * 0.5;
 		MakeBlock(host, dx, dy, dw, dh, new Color(0.14, 0.14, 0.14, 1));
@@ -1851,7 +1870,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		m_aDlgNames.Clear();
 		EDN_Scenario.GetNames(m_aDlgNames);
 		MakeText(host, string.Format("Saved missions (%1)", m_aDlgNames.Count()), dx + 16, dy + 150, 300, 24, 14, false, new Color(1, 1, 1, 1));
-		MakeButton(host, "edn_dlg_refresh", "REFRESH", dx + dw - 196, dy + 151, 80, 22, 13);
+		MakeButton(host, "edn_dlg_refresh", "REFRESH", dx + dw - 226, dy + 151, 110, 22, 13);
 		MakeButton(host, "edn_dlg_up", "UP", dx + dw - 112, dy + 151, 44, 22, 13);
 		MakeButton(host, "edn_dlg_dn", "DN", dx + dw - 60, dy + 151, 44, 22, 13);
 
@@ -1872,6 +1891,16 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		}
 		if (m_aDlgNames.IsEmpty())
 			MakeText(host, "No saved missions yet. Type a name and press SAVE.", dx + 16, listY, dw - 32, 24, 13, false, new Color(0.65, 0.65, 0.65, 1));
+
+		// Missions of somebody else
+		float shareY = dy + 446;
+		MakeText(host, "Import and share", dx + 16, shareY, 300, 24, 14, false, new Color(1, 1, 1, 1));
+		float sw = (dw - 32 - 16) / 3;
+		MakeButton(host, "edn_dlg_sample", "SAMPLE MISSION", dx + 16, shareY + 28, sw, 30);
+		MakeButton(host, "edn_dlg_paste", "PASTE MISSION", dx + 16 + sw + 8, shareY + 28, sw, 30);
+		MakeButton(host, "edn_dlg_copy", "COPY MISSION", dx + 16 + (sw + 8) * 2, shareY + 28, sw, 30);
+		MakeText(host, "Mission files: copy the .edn file to the folder below and press REFRESH.", dx + 16, shareY + 66, dw - 32, 22, 12, false, new Color(0.6, 0.6, 0.6, 1));
+		MakeText(host, "Documents/My Games/ArmaReforger/profile/EdenScenarios", dx + 16, shareY + 86, dw - 32, 22, 12, false, new Color(0.9, 0.8, 0.5, 1));
 
 		MakeText(host, "Click a mission to select it. Saving over an existing name asks first.", dx + 16, dy + dh - 26, dw - 32, 22, 12, false, new Color(0.6, 0.6, 0.6, 1));
 	}
@@ -1896,6 +1925,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		}
 		else if (name == "edn_dlg_refresh")
 		{
+			EDN_Scenario.ScanFolder();
 			array<string> fresh = {};
 			EDN_Scenario.GetNames(fresh);
 			m_sDlgMsg = string.Format("List refreshed: %1 mission(s).", fresh.Count());
@@ -1953,6 +1983,46 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			{
 				EDN_Interact.SetStatus(EDN_Scenario.LoadNamed(target));
 				m_bDialog = false;
+			}
+		}
+		else if (name == "edn_dlg_copy")
+		{
+			System.ExportToClipboard(EDN_Scenario.ExportText());
+			m_sDlgMsg = string.Format("Copied: %1 objects. Paste the text in a message or a file.", EDN_Scenario.Count());
+		}
+		else if (name == "edn_dlg_paste" || name == "edn_dlg_sample")
+		{
+			bool sample = name == "edn_dlg_sample";
+			if (EDN_Scenario.IsPlaying())
+			{
+				m_sDlgMsg = "Stop the mission first (it is running).";
+			}
+			else if (EDN_Scenario.Count() > 0 && m_sDlgConfirm != name)
+			{
+				// UNDO brings it back, but it may never have been saved.
+				m_sDlgConfirm = name;
+				m_sDlgMsg = "The mission you have open will be replaced: press again to go on.";
+			}
+			else
+			{
+				string incoming;
+				string title = "Imported mission";
+				if (sample)
+				{
+					incoming = EDN_SampleMission.Text();
+					title = EDN_SampleMission.NAME;
+				}
+				else
+					incoming = System.ImportFromClipboard();
+
+				m_sDlgConfirm = string.Empty;
+				if (EDN_Scenario.ImportText(incoming, title))
+				{
+					EDN_Interact.SetStatus(string.Format("Loaded \"%1\": %2 objects. SAVE keeps it.", title, EDN_Scenario.Count()));
+					m_bDialog = false;
+				}
+				else
+					m_sDlgMsg = "The clipboard has no mission: copy the whole text of the file first.";
 			}
 		}
 		else if (name == "edn_dlg_del")
@@ -2134,7 +2204,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		}
 		else if (item.m_iCat == EDN_ECat.EFFECT)
 		{
-			dh = 270;
+			dh = 340;
 			title = string.Format("EFFECT %1", item.m_iId);
 		}
 		else if (item.m_iCat == EDN_ECat.MARKER)
@@ -2287,11 +2357,28 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				MakeButton(host, "edn_win_rad_p", "+ 5 m", cx + cw - 90, y, 90, 30, 13);
 				y += 38;
 			}
+			string startText = "WITH THE MISSION";
+			if (item.m_iActivation == 1)
+				startText = "ONLY BY HAND OR A TRIGGER";
+			else if (!EDN_Effects.StartsAlone(item))
+				startText = "WHEN ITS TRIGGER FIRES";
+			MakeText(host, "STARTS", lx, y, 170, 30, 14, false, dim);
+			MakeButton(host, "edn_win_fxstart", startText, cx, y, cw, 30, 13);
+			y += 38;
+			if (EDN_Effects.IsSmoke(item.m_iFx))
+			{
+				string lastText = "UNTIL THE MISSION ENDS";
+				if (item.m_fDelay != 0)
+					lastText = "ONE GRENADE (about a minute)";
+				MakeText(host, "SMOKE LASTS", lx, y, 170, 30, 14, false, dim);
+				MakeButton(host, "edn_win_fxlast", lastText, cx, y, cw, 30, 13);
+				y += 38;
+			}
 			MakeText(host, "TEST", lx, y, 170, 30, 14, false, dim);
 			MakeButton(host, "edn_win_fire", "FIRE NOW", cx, y, cw * 0.5 - 2, 30, 13);
 			MakeButton(host, "edn_win_clean", "REMOVE LEFTOVERS", cx + cw * 0.5 + 2, y, cw * 0.5 - 2, 30, 13);
 			y += 38;
-			MakeText(host, "A trigger launches this effect when it fires (pick it in the trigger window).", lx, y, dw - 32, 20, 12, false, hint);
+			MakeText(host, "To launch it later, pick it in the window of a trigger.", lx, y, dw - 32, 20, 12, false, hint);
 		}
 		else if (item.m_iCat == EDN_ECat.OBJECT)
 		{
@@ -2475,6 +2562,17 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				shells = item.m_iCount - 1;
 			item.m_iCount = Math.ClampInt(shells, 1, 40);
 		}
+		else if (name == "edn_win_fxstart")
+		{
+			item.m_iActivation = 1 - Math.ClampInt(item.m_iActivation, 0, 1);
+		}
+		else if (name == "edn_win_fxlast")
+		{
+			if (item.m_fDelay == 0)
+				item.m_fDelay = 1;
+			else
+				item.m_fDelay = 0;
+		}
 		else if (name == "edn_win_fire")
 		{
 			EDN_Effects.Launch(item);
@@ -2483,6 +2581,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		else if (name == "edn_win_clean")
 		{
 			EDN_Effects.Cleanup();
+			EDN_Interact.SetStatus("Effects removed.");
 		}
 		else if (name == "edn_win_hide")
 		{
@@ -3689,10 +3788,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return true;
 		}
 
-		// While the mission runs the editor only observes: STOP to edit again.
-		if (EDN_Scenario.IsPlaying() && !(name == "edn_lang" || name == "edn_lclr" || name == "edn_rclr" || name == "edn_source" || name == "edn_fav" || name == "edn_cm_focus" || Is(name, "edn_src_") || Is(name, "edn_shw_") || Is(name, "edn_ph_") || Is(name, "edn_sec_") || Is(name, "edn_gc_") || Is(name, "edn_gs_") || Is(name, "edn_sel_") || Is(name, "edn_tab_") || Is(name, "edn_side_")))
+		// The running mission can be changed, but not swapped for another one.
+		if (EDN_Scenario.IsPlaying() && name == "edn_clear")
 		{
-			EDN_Interact.SetStatus("The mission is running: press STOP to edit.");
+			EDN_Interact.SetStatus("The mission is running: press STOP first.");
 			return true;
 		}
 

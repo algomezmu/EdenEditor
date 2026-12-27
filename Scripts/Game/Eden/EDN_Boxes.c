@@ -39,6 +39,7 @@ class EDN_Boxes
 	protected static string s_sText;		// what the clients were told
 	protected static string s_sIncoming;
 	protected static int s_iRun;
+	protected static string s_sSeen;		// the boxes and soldiers it was prepared for
 
 	//------------------------------------------------------------------------------------------------
 	static EDN_Box FindBox(int id)
@@ -71,6 +72,36 @@ class EDN_Boxes
 				return box;
 		}
 		return null;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The boxes of the mission may have changed while it runs. The soldiers that follow a player stay with him.
+	static void Refresh()
+	{
+		string now;
+		for (int i = 0; i < EDN_Scenario.Count(); i++)
+		{
+			EDN_Item item = EDN_Scenario.Get(i);
+			if (item.m_iCat == EDN_ECat.OBJECT && !item.m_aOffer.IsEmpty() && item.m_Entity)
+				now += string.Format("%1;%2;%3;%4\n", item.m_iId, item.m_vPos, EDN_Soldiers.JoinIds(item.m_aOffer), item.m_iOfferUse);
+		}
+		if (!now.IsEmpty())
+		{
+			array<string> soldiers = {};
+			EDN_Soldiers.Save(soldiers);
+			now += SCR_StringHelper.Join("\n", soldiers);
+		}
+		if (now == s_sSeen)
+			return;
+
+		map<int, SCR_AIGroup> squads = new map<int, SCR_AIGroup>();
+		squads.Copy(s_mSquads);
+		bool told = !s_sText.IsEmpty();
+		OnPlay();
+		s_sSeen = now;
+		s_mSquads.Copy(squads);
+		if (told && now.IsEmpty())
+			Tell(-1);
 	}
 
 	//------------------------------------------------------------------------------------------------
