@@ -4,6 +4,6 @@ GameProject {
  TITLE "Eden Editor - Everon"
  Dependencies {
   "58D0FB3206B6F859"
-  "5F3A1C2B9D7E4A60"
+  "C74662F020CD43CC"
  }
 }

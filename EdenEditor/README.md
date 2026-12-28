@@ -144,7 +144,7 @@ Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection, Tab / Shift+Tab ne
 
 ## 10. Dedicated server
 
-1. Add the mod and the scenario `{7C3D9E2A5B1F4E80}Missions/EdenMission.conf` to the server config.
+1. Add the mod and the scenario `{26EA74B740C039F1}Missions/EdenMission.conf` to the server config.
 2. Join the server and log in as an admin (`#login <password>`, or list your id under `admins` in the config). The editor opens on your screen; everyone else waits.
 3. You edit on your own PC. START, JOIN, PLAY AS and STOP send the mission to the server, which builds and runs it. Saved missions stay on your PC.
 4. While the mission runs, the units you see are the server's; your own preview is put away until STOP.
