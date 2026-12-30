@@ -94,6 +94,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	protected int m_iTurnY;
 	protected ItemPreviewWidget m_wSoLook;
 	protected int m_iSoldier;		// the chosen one
+	protected bool m_bSoSquads;		// the window shows the own groups
+	protected int m_iSquad;			// the chosen group
+	protected int m_iMember;		// its marked soldier
+	protected bool m_bSoPlain;		// the list on the right shows the characters, not the configured soldiers
+	protected ref EDN_Soldier m_PlainLook;	// a plain character for the picture
 	protected string m_sSoBoxModel;		// type of the next box
 	protected int m_iSoBox;			// box whose offer is being set, 0 = none
 	protected int m_iSoKind;		// list on the right: a kind of EDN_Gear, 99 = characters
@@ -1402,6 +1407,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	protected void BuildPalSearch()
 	{
 		const int limit = 250;
+		BuildSquadRows(m_sRightSearch);
 		array<int> here = {};
 		int total = EDN_Palette.Search(m_sRightSearch, m_iTab, -1, m_sSource, limit, here);
 		if (total > 0)
@@ -1432,6 +1438,53 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			}
 			if (count > found.Count())
 				AddHead(string.Format("... %1 more: open that tab", count - found.Count()), string.Empty, 0);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The groups of the mission maker, of every side. search: only the ones that match, and nothing when none does.
+	protected void BuildSquadRows(string search)
+	{
+		array<ref EDN_PalRow> rows = {};
+		array<string> sides = {"BLUFOR", "OPFOR", "INDFOR", "CIV", "?"};
+		for (int i = 0; i < EDN_Squads.Count(); i++)
+		{
+			EDN_Squad squad = EDN_Squads.Get(i);
+			if (!search.IsEmpty() && !MatchesSearch(squad.m_sName, search))
+				continue;
+
+			EDN_PalRow row = new EDN_PalRow();
+			row.m_sName = "edn_mysq_" + squad.m_iId;
+			row.m_sText = EDN_Lang.RAW + squad.m_sName;
+			row.m_sNote = string.Format("%1 (%2)", sides[Math.ClampInt(EDN_Squads.SideOf(squad), 0, 4)], squad.m_aMembers.Count());
+			row.m_iLevel = 1;
+			rows.Insert(row);
+		}
+		if (!search.IsEmpty() && rows.IsEmpty())
+			return;
+
+		string key = "S|own groups";
+		bool open = m_aSrcClosed.Find(key) < 0 || !search.IsEmpty();
+		if (!search.IsEmpty())
+			key = string.Empty;
+		string mark;
+		if (!key.IsEmpty())
+			mark = Mark(open);
+		AddHead(EDN_Lang.RAW + mark + EDN_Lang.Tr(Say("MY GROUPS", "MIS GRUPOS")) + " (" + rows.Count() + ")", key, 0);
+		if (!open)
+			return;
+
+		foreach (EDN_PalRow entry : rows)
+		{
+			m_aPalRows.Insert(entry);
+		}
+		if (rows.IsEmpty())
+		{
+			EDN_PalRow make = new EDN_PalRow();
+			make.m_sName = "edn_mysqnew";
+			make.m_sText = Say("Make a group...", "Crear un grupo...");
+			make.m_iLevel = 1;
+			m_aPalRows.Insert(make);
 		}
 	}
 
@@ -1494,6 +1547,9 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			BuildPalSearch();
 			return;
 		}
+
+		if (m_iTab == EDN_ECat.GROUP)
+			BuildSquadRows(string.Empty);
 
 		array<ref EDN_PalSource> tree = EDN_Palette.GetTree(m_iTab, m_iSide);
 		foreach (EDN_PalSource source : tree)
@@ -1741,12 +1797,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		string runs = Say("CLOCK RUNS: NO", "PASA EL TIEMPO: NO");
 		if (EDN_Sky.Runs())
 			runs = Say("CLOCK RUNS: YES", "PASA EL TIEMPO: SÍ");
-		string daylight = Say("EDIT BY DAY: NO", "EDITAR DE DÍA: NO");
-		if (EDN_Sky.Daylight())
-			daylight = Say("EDIT BY DAY: YES", "EDITAR DE DÍA: SÍ");
-		float hw = (w - 8 - 4) / 2;
-		MakeButton(m_wRoot, "edn_skyr", runs, x + 4, y + 86, hw, 25, 12);
-		MakeButton(m_wRoot, "edn_skyd", daylight, x + 8 + hw, y + 86, hw, 25, 12);
+		MakeButton(m_wRoot, "edn_skyr", runs, x + 4, y + 86, w - 8, 25, 12);
 		return y + 120;
 	}
 
@@ -1774,17 +1825,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		}
 		else
 		{
-			// Both only mean something with an hour of its own.
+			// It only means something with an hour of its own.
 			if (!EDN_Sky.IsSet())
 				EDN_Sky.Move(0);
-			if (name == "edn_skyr")
-				EDN_Sky.ToggleRuns();
-			else
-				EDN_Sky.ToggleDaylight();
+			EDN_Sky.ToggleRuns();
 		}
 
 		if (EDN_Sky.IsSet())
-			EDN_Interact.SetStatus(Say("The mission starts at ", "La partida empieza a las ") + EDN_Sky.Text() + ".");
+			EDN_Interact.SetStatus(Say("Hour of the mission: ", "Hora de la partida: ") + EDN_Sky.Text() + ".");
 		else
 			EDN_Interact.SetStatus(Say("The mission has the hour of the map.", "La partida tiene la hora del mapa."));
 		EDN_Interact.MarkDirty();
@@ -3077,6 +3125,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	//------------------------------------------------------------------------------------------------
 	protected void OpenSoldiers(int soldierId, int boxId)
 	{
+		m_bSoSquads = false;
+		m_bSoPlain = false;
 		EDN_Gear.Start();
 		m_bSoldiers = true;
 		m_iSoBox = boxId;
@@ -3113,12 +3163,21 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (m_wSoFile)
 			m_sSoFile = m_wSoFile.GetValue();
 
-		EDN_Soldier soldier = EDN_Soldiers.Find(m_iSoldier);
-		if (!m_wSoName || !soldier)
+		// Only what was typed here: another editor may have changed the name in the meantime.
+		if (!m_wSoName || m_wSoName.GetValue() == m_sSoNameShown)
 			return;
 
-		// Only what was typed here: another editor may have changed the name in the meantime.
-		if (m_wSoName.GetValue() == m_sSoNameShown)
+		if (m_bSoSquads)
+		{
+			EDN_Squad squad = EDN_Squads.Find(m_iSquad);
+			string squadName = EDN_Soldiers.CleanName(m_wSoName.GetValue());
+			if (squad && !squadName.IsEmpty())
+				squad.m_sName = squadName;
+			return;
+		}
+
+		EDN_Soldier soldier = EDN_Soldiers.Find(m_iSoldier);
+		if (!soldier)
 			return;
 
 		string typed = EDN_Soldiers.CleanName(m_wSoName.GetValue());
@@ -3287,9 +3346,18 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			top += 44;
 		}
 
+		if (m_bSoSquads)
+		{
+			BuildSquads(host, dx, dy, dw, dh, top, picture);
+			return;
+		}
+
 		// 1. The soldiers
 		float ax = dx + 16;
-		MakeText(host, string.Format("SOLDIERS (%1)", EDN_Soldiers.Count()), ax, top, 160, 24, 14, false, dim);
+		if (box)
+			MakeText(host, string.Format("SOLDIERS (%1)", EDN_Soldiers.Count()), ax, top, 160, 24, 14, false, dim);
+		else
+			MakeSoldierTabs(host, ax, top);
 		if (box)
 			MakeText(host, "In the box", ax + 170, top, 80, 24, 12, true, dim);
 		for (int i = 0; i < EDN_Soldiers.Count(); i++)
@@ -3411,6 +3479,376 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		MakeText(host, "ALL HE HAS", px, top + 398, pw, 24, 13, false, dim);
 		int fit = Math.Floor((dy + dh - 12 - (top + 424)) / 20);
 		MakeItemLines(host, EDN_Model.GetItems(), px, top + 424, pw, fit);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Own groups
+	//------------------------------------------------------------------------------------------------
+	protected void OpenSquads()
+	{
+		OpenSoldiers(m_iSoldier, 0);
+		m_bSoSquads = true;
+		m_bSoPlain = EDN_Soldiers.Count() == 0;
+		m_iSoKind = 99;
+		if (!EDN_Squads.Find(m_iSquad))
+			ChooseSquad(0);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// 0 = the first one
+	protected void ChooseSquad(int id)
+	{
+		m_iSquad = id;
+		m_iMember = 0;
+		if (id == 0 && EDN_Squads.Count() > 0)
+			m_iSquad = EDN_Squads.Get(0).m_iId;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void ArmSquad(EDN_Squad squad)
+	{
+		if (!squad)
+			return;
+
+		int leader = EDN_Squads.PaletteOf(squad);
+		if (squad.m_aMembers.IsEmpty())
+		{
+			EDN_Interact.SetStatus(Say("The group is empty: add soldiers to it first.", "El grupo está vacío: añádele soldados primero."));
+			return;
+		}
+		if (leader < 0)
+		{
+			EDN_Interact.SetStatus(Say("Its characters belong to a mod that is not loaded.", "Sus personajes son de un mod que no está cargado."));
+			return;
+		}
+
+		if (m_bSoldiers)
+			CloseSoldiers();
+		EDN_Interact.s_iArmed = leader;
+		EDN_Interact.s_iPlaceSquad = squad.m_iId;
+		EDN_Interact.s_iPlaceSoldier = 0;
+		EDN_Interact.s_bPlaceBox = false;
+		string hint = ": click the terrain. Hold Shift to place several.";
+		if (EDN_Lang.IsSpanish())
+			hint = ": haz clic en el terreno. Mantén Mayús para colocar varios.";
+		EDN_Interact.SetStatus(Say("Placing ", "Colocando ") + squad.m_sName + hint);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void MakeSoldierTabs(Widget host, float x, float y)
+	{
+		MakeButton(host, "edn_so_tab_0", Say("SOLDIERS", "SOLDADOS") + " (" + EDN_Soldiers.Count() + ")", x, y - 2, 123, 26, 12);
+		MakeButton(host, "edn_so_tab_1", Say("GROUPS", "GRUPOS") + " (" + EDN_Squads.Count() + ")", x + 127, y - 2, 123, 26, 12);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void BuildSquads(Widget host, float dx, float dy, float dw, float dh, float top, bool picture)
+	{
+		Color dim = new Color(0.8, 0.8, 0.8, 1);
+		Color hint = new Color(0.6, 0.6, 0.6, 1);
+		Color gold = new Color(1, 0.75, 0.3, 1);
+		if (!EDN_Squads.Find(m_iSquad))
+			ChooseSquad(0);
+		EDN_Squad squad = EDN_Squads.Find(m_iSquad);
+
+		// 1. The groups
+		float ax = dx + 16;
+		MakeSoldierTabs(host, ax, top);
+		for (int i = 0; i < EDN_Squads.Count(); i++)
+		{
+			EDN_Squad row = EDN_Squads.Get(i);
+			MakeButton(host, "edn_so_sqsel_" + row.m_iId, EDN_Lang.RAW + row.m_sName + " (" + row.m_aMembers.Count() + ")", ax, top + 28 + i * 27, 250, 25, 13, true);
+		}
+		if (!squad)
+			MakeNote(host, Say("No groups yet. Press NEW and add soldiers from the list on the right.", "Aún no hay grupos. Pulsa NUEVO y añade soldados de la lista de la derecha."), ax, top + 28, 250, 80, 13, false, hint);
+		float ab = dy + dh - 76;
+		MakeButton(host, "edn_so_new", "NEW", ax, ab, 80, 28, 13);
+		MakeButton(host, "edn_so_copy", "COPY", ax + 85, ab, 80, 28, 13);
+		MakeButton(host, "edn_so_del", "DELETE", ax + 170, ab, 80, 28, 13);
+		MakeButton(host, "edn_so_place", "PLACE ON THE MAP", ax, ab + 32, 250, 28, 13);
+
+		// 2. The soldiers of the chosen one
+		float bx = dx + 284;
+		float bw = 440;
+		float y = top;
+		if (squad)
+		{
+			MakeText(host, "NAME", bx, y, 120, 28, 13, false, dim);
+			m_wSoName = MakeEdit(host, bx + 124, y, bw - 124, 28, squad.m_sName, m_bSoNameFocus, "edn_ed_soname");
+			m_sSoNameShown = squad.m_sName;
+			m_bSoNameFocus = false;
+			y += 36;
+			m_iMember = Math.ClampInt(m_iMember, 0, Math.Max(0, squad.m_aMembers.Count() - 1));
+			foreach (int m, string member : squad.m_aMembers)
+			{
+				string rank = string.Format("%1", m + 1);
+				Color tone = dim;
+				if (m == 0)
+				{
+					rank = Say("LEADER", "LÍDER");
+					tone = gold;
+				}
+				MakeText(host, rank, bx, y, 60, 26, 12, false, tone);
+				MakeButton(host, "edn_so_mbsel_" + m, EDN_Lang.RAW + EDN_Squads.MemberName(member), bx + 64, y, bw - 64 - 226, 26, 12, true);
+				MakeButton(host, "edn_so_mbkit_" + m, Say("EQUIPMENT", "EQUIPO"), bx + bw - 222, y, 72, 26, 12);
+				MakeButton(host, "edn_so_mbup_" + m, Say("UP", "SUBIR"), bx + bw - 146, y, 66, 26, 12);
+				MakeButton(host, "edn_so_mbdel_" + m, "-", bx + bw - 76, y, 36, 26, 14);
+				MakeButton(host, "edn_so_mbadd_" + m, "+", bx + bw - 36, y, 36, 26, 14);
+				y += 28;
+			}
+			if (squad.m_aMembers.IsEmpty())
+				MakeNote(host, Say("Click a soldier on the right to add him. The first one is the leader.", "Haz clic en un soldado de la derecha para añadirlo. El primero es el líder."), bx, y, bw, 44, 13, false, hint);
+			else
+				MakeNote(host, Say("CAREFUL: changes to this list only count for the groups you place from now on. Those on the map stay as they are: delete them and place the group again.", "OJO: los cambios en esta lista solo valen para los grupos que coloques a partir de ahora. Los que ya están en el mapa siguen igual: bórralos y coloca el grupo otra vez."), bx, dy + dh - 60, bw, 50, 12, false, gold);
+		}
+
+		if (m_bSoFiles)
+			BuildSoldierFiles(host, dx + 742, top, 392, dy + dh);
+		else if (squad)
+			BuildSquadChoices(host, dx + 742, top, 392, dy + dh);
+
+		// 4. How the marked one looks
+		if (!picture || !squad || squad.m_aMembers.IsEmpty())
+			return;
+
+		string shown = squad.m_aMembers[m_iMember];
+		EDN_Soldier soldier = EDN_Squads.SoldierOf(shown);
+		if (!soldier)
+		{
+			string prefab = EDN_Squads.BaseOf(shown);
+			if (prefab.IsEmpty())
+				return;
+			if (!m_PlainLook || m_PlainLook.m_sBase != prefab)
+			{
+				m_PlainLook = new EDN_Soldier();
+				m_PlainLook.m_sBase = prefab;
+			}
+			soldier = m_PlainLook;
+		}
+		EDN_Model.Want(soldier);
+		float px = dx + 1152;
+		float pw = dw - 1152 - 16;
+		ItemPreviewWidget look = MakePicture(host, px, top, pw, 392);
+		if (EDN_Model.IsReady())
+			EDN_Model.Draw(look);
+		else
+			MakeText(host, "Getting dressed...", px + 10, top + 180, pw - 20, 24, 13, false, dim);
+		MakeText(host, "ALL HE HAS", px, top + 398, pw, 24, 13, false, dim);
+		int fit = Math.Floor((dy + dh - 12 - (top + 424)) / 20);
+		MakeItemLines(host, EDN_Model.GetItems(), px, top + 424, pw, fit);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// 3. Who can join: the configured soldiers, or any character
+	protected void BuildSquadChoices(Widget host, float x, float top, float w, float bottom)
+	{
+		float half = w * 0.5 - 2;
+		MakeButton(host, "edn_so_own", Say("MY SOLDIERS", "MIS SOLDADOS") + " (" + EDN_Soldiers.Count() + ")", x, top, half, 28, 12);
+		MakeButton(host, "edn_so_plain", Say("ALL CHARACTERS", "TODOS LOS PERSONAJES"), x + half + 4, top, half, 28, 12);
+		if (m_bSoPlain)
+		{
+			BuildSoldierChoices(host, null, x, top + 34, w, bottom);
+			return;
+		}
+
+		for (int i = 0; i < EDN_Soldiers.Count(); i++)
+		{
+			EDN_Soldier soldier = EDN_Soldiers.Get(i);
+			MakeButton(host, "edn_so_join_" + soldier.m_iId, EDN_Lang.RAW + soldier.m_sName, x, top + 38 + i * 27, w, 25, 12, true);
+		}
+		if (EDN_Soldiers.Count() == 0)
+			MakeNote(host, Say("No configured soldiers yet: make them in the SOLDIERS tab.", "Aún no hay soldados configurados: créalos en la pestaña SOLDADOS."), x, top + 38, w, 44, 13, false, new Color(0.6, 0.6, 0.6, 1));
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void AddMember(EDN_Squad squad, string member)
+	{
+		if (!squad)
+			return;
+
+		if (squad.m_aMembers.Count() >= EDN_Squads.MAX_MEMBERS)
+		{
+			EDN_Interact.SetStatus(Say("The group is full.", "El grupo está lleno."));
+			return;
+		}
+		m_iMember = squad.m_aMembers.Insert(member);
+		WarnPlaced();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Opens the equipment of a member. A plain character becomes a configured soldier first.
+	protected void EditMember(notnull EDN_Squad squad, int at)
+	{
+		m_iMember = at;
+		string member = squad.m_aMembers[at];
+		EDN_Soldier soldier = EDN_Squads.SoldierOf(member);
+		string told = Say("Changes count for every soldier %1, also in other groups and on the map. GROUPS goes back.", "Los cambios valen para todos los soldados %1, también en otros grupos y en el mapa. GRUPOS vuelve atrás.");
+		if (!soldier)
+		{
+			string prefab = EDN_Squads.BaseOf(member);
+			if (prefab.IsEmpty())
+				return;
+
+			string label = EDN_Squads.MemberName(member);
+			string name = label;
+			for (int n = 2; EDN_Soldiers.HasName(name); n++)
+			{
+				name = label + " " + n;
+			}
+			soldier = EDN_Soldiers.Add(prefab, EDN_Squads.SideOfPrefab(prefab), name);
+			if (!soldier)
+			{
+				EDN_Interact.SetStatus("The list of soldiers is full.");
+				return;
+			}
+			squad.m_aMembers[at] = soldier.m_iId.ToString();
+			told = Say("New configured soldier for this group: %1. Groups already on the map stay as they are. GROUPS goes back.", "Nuevo soldado configurado para este grupo: %1. Los grupos que ya están en el mapa siguen igual. GRUPOS vuelve atrás.");
+		}
+		m_wSoName = null;
+		m_wSoEdit = null;
+		OpenSoldiers(soldier.m_iId, 0);
+		EDN_Interact.SetStatus(string.Format(told, soldier.m_sName));
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The placed groups are units of their own: a change of the list does not reach them.
+	protected void WarnPlaced()
+	{
+		for (int i = 0; i < EDN_Scenario.Count(); i++)
+		{
+			if (EDN_Scenario.Get(i).m_iCat != EDN_ECat.UNIT)
+				continue;
+
+			EDN_Interact.SetStatus(Say("List changed. The groups already on the map stay as they are.", "Lista cambiada. Los grupos que ya están en el mapa siguen igual."));
+			return;
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// False when the button is not about the groups.
+	protected bool OnSquadClick(string name)
+	{
+		if (Is(name, "edn_so_tab_"))
+		{
+			m_wSoName = null;
+			m_wSoEdit = null;
+			bool files = m_bSoFiles;
+			if (name == "edn_so_tab_1")
+				OpenSquads();
+			else
+				OpenSoldiers(m_iSoldier, 0);
+			m_bSoFiles = files;
+			return true;
+		}
+		if (!m_bSoSquads)
+			return false;
+
+		// The box belongs to the soldiers.
+		if (Is(name, "edn_so_kind_"))
+		{
+			m_bSoSquads = false;
+			return false;
+		}
+
+		EDN_Squad squad = EDN_Squads.Find(m_iSquad);
+		if (name == "edn_so_new" || name == "edn_so_copy")
+		{
+			EDN_Squad fresh;
+			if (name == "edn_so_new")
+				fresh = EDN_Squads.Add(EDN_Lang.Tr(Say("Group", "Grupo")) + " " + (EDN_Squads.Count() + 1));
+			else if (squad)
+				fresh = EDN_Squads.Duplicate(squad);
+			else
+				return true;
+
+			if (!fresh)
+			{
+				EDN_Interact.SetStatus(Say("The list of groups is full.", "La lista de grupos está llena."));
+				return true;
+			}
+			ChooseSquad(fresh.m_iId);
+			m_bSoFiles = false;
+			m_bSoNameFocus = name == "edn_so_new";
+			return true;
+		}
+		if (name == "edn_so_del")
+		{
+			if (squad)
+			{
+				EDN_Squads.Drop(m_iSquad);
+				ChooseSquad(0);
+				EDN_Interact.SetStatus(Say("Group deleted. UNDO brings it back.", "Grupo borrado. DESHACER lo recupera."));
+			}
+			return true;
+		}
+		if (name == "edn_so_place")
+		{
+			ArmSquad(squad);
+			return true;
+		}
+		if (Is(name, "edn_so_sqsel_"))
+		{
+			ChooseSquad(Num(name, "edn_so_sqsel_"));
+			return true;
+		}
+		if (name == "edn_so_own" || name == "edn_so_plain")
+		{
+			m_bSoPlain = name == "edn_so_plain";
+			m_iSoPage = 0;
+			return true;
+		}
+		if (Is(name, "edn_so_join_"))
+		{
+			AddMember(squad, Num(name, "edn_so_join_").ToString());
+			return true;
+		}
+		if (Is(name, "edn_so_pick_"))
+		{
+			string label;
+			string prefab;
+			int cat;
+			int side;
+			EDN_Palette.Get(Num(name, "edn_so_pick_"), label, prefab, cat, side);
+			AddMember(squad, prefab);
+			return true;
+		}
+		if (!Is(name, "edn_so_mb") || !squad)
+			return false;
+
+		array<string> actions = {"edn_so_mbsel_", "edn_so_mbup_", "edn_so_mbdel_", "edn_so_mbadd_", "edn_so_mbkit_"};
+		foreach (int action, string prefix : actions)
+		{
+			if (!Is(name, prefix))
+				continue;
+
+			int at = Num(name, prefix);
+			if (at < 0 || at >= squad.m_aMembers.Count())
+				return true;
+
+			if (action == 0)
+				m_iMember = at;
+			else if (action == 2)
+			{
+				squad.m_aMembers.RemoveOrdered(at);
+				WarnPlaced();
+			}
+			else if (action == 3 && squad.m_aMembers.Count() < EDN_Squads.MAX_MEMBERS)
+			{
+				squad.m_aMembers.InsertAt(squad.m_aMembers[at], at + 1);
+				WarnPlaced();
+			}
+			else if (action == 3)
+				AddMember(squad, squad.m_aMembers[at]);
+			else if (action == 4)
+				EditMember(squad, at);
+			else if (at > 0)
+			{
+				squad.m_aMembers.SwapItems(at, at - 1);
+				m_iMember = at - 1;
+				WarnPlaced();
+			}
+		}
+		return true;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -3556,7 +3994,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	protected void BuildSoldierChoices(Widget host, EDN_Soldier soldier, float x, float top, float w, float bottom)
 	{
 		m_wSoBusy = null;
-		if (!soldier && m_iSoKind != 98)
+		if (!soldier && m_iSoKind != 98 && !m_bSoSquads)
 			return;
 
 		Color dim = new Color(0.8, 0.8, 0.8, 1);
@@ -3634,6 +4072,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		CommitSoldierText();
 		if (name == "edn_so_block" || name == "edn_so_look")
 			return true;
+		if (OnSquadClick(name))
+		{
+			EDN_Interact.MarkDirty();
+			return true;
+		}
 
 		EDN_Soldier soldier = EDN_Soldiers.Find(m_iSoldier);
 		EDN_Item box = EDN_Scenario.Find(m_iSoBox);
@@ -3692,6 +4135,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			{
 				CloseSoldiers();
 				EDN_Interact.s_iArmed = palette;
+				EDN_Interact.s_iPlaceSquad = 0;
 				EDN_Interact.s_iPlaceSoldier = soldier.m_iId;
 				EDN_Interact.s_bPlaceBox = false;
 				EDN_Interact.SetStatus("Placing " + soldier.m_sName + ": click the terrain. Hold Shift to place several.");
@@ -3706,6 +4150,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			{
 				CloseSoldiers();
 				EDN_Interact.s_iArmed = boxIndex;
+				EDN_Interact.s_iPlaceSquad = 0;
 				EDN_Interact.s_iPlaceSoldier = 0;
 				EDN_Interact.s_bPlaceBox = true;
 				EDN_Interact.SetStatus("Placing the box: click the terrain.");
@@ -3782,8 +4227,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			int only = 0;
 			if (name == "edn_so_fone")
 				only = m_iSoldier;
+			if (name == "edn_so_fone" && m_bSoSquads)
+				only = m_iSquad;
 			string ask = name + fileName;
-			if (EDN_Soldiers.Count() == 0)
+			if (EDN_Soldiers.Count() + EDN_Squads.Count() == 0 || name == "edn_so_fone" && only == 0)
 				m_sSoNote = "There are no soldiers to export.";
 			else if (fileName.IsEmpty())
 				m_sSoNote = "Type a name for the file first.";
@@ -4043,8 +4490,18 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return green;
 		if (name == "edn_dlg_del")
 			return new Color(0.50, 0.12, 0.12, 1);
-		if (Is(name, "edn_so_sel_") && Num(name, "edn_so_sel_") == m_iSoldier)
+		if (Is(name, "edn_so_sel_") && Num(name, "edn_so_sel_") == m_iSoldier && !m_bSoSquads)
 			return blue;
+		if (Is(name, "edn_so_sqsel_") && Num(name, "edn_so_sqsel_") == m_iSquad)
+			return blue;
+		if (Is(name, "edn_so_mbsel_") && Num(name, "edn_so_mbsel_") == m_iMember)
+			return blue;
+		if (name == "edn_so_tab_0" && !m_bSoSquads || name == "edn_so_tab_1" && m_bSoSquads)
+			return blue;
+		if (name == "edn_so_own" && !m_bSoPlain || name == "edn_so_plain" && m_bSoPlain)
+			return blue;
+		if (Is(name, "edn_mysq_") && EDN_Interact.s_iArmed >= 0 && Num(name, "edn_mysq_") == EDN_Interact.s_iPlaceSquad)
+			return green;
 		if (Is(name, "edn_so_kind_") && Num(name, "edn_so_kind_") == m_iSoKind)
 			return blue;
 		if (name == "edn_so_files" && m_bSoFiles)
@@ -4489,10 +4946,30 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			m_iSide = Num(name, "edn_side_");
 			m_iRightScroll = 0;
 		}
+		else if (name == "edn_mysqnew")
+		{
+			OpenSquads();
+			OnSquadClick("edn_so_new");
+		}
+		else if (Is(name, "edn_mysq_"))
+		{
+			int squadId = Num(name, "edn_mysq_");
+			EDN_Interact.s_iLinkSource = 0;
+			if (EDN_Interact.s_iArmed >= 0 && EDN_Interact.s_iPlaceSquad == squadId)
+			{
+				EDN_Interact.s_iArmed = -1;
+				EDN_Interact.SetStatus("No tool: click an object to select it.");
+			}
+			else
+			{
+				ArmSquad(EDN_Squads.Find(squadId));
+			}
+		}
 		else if (Is(name, "edn_pal_"))
 		{
 			int palIndex = Num(name, "edn_pal_");
 			EDN_Interact.s_iLinkSource = 0;
+			EDN_Interact.s_iPlaceSquad = 0;
 			EDN_Interact.s_iPlaceSoldier = 0;
 			EDN_Interact.s_bPlaceBox = false;
 			if (EDN_Interact.s_iArmed == palIndex)

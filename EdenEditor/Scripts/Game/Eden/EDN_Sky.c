@@ -1,5 +1,7 @@
-// The hour of the mission. It is one more line of the scenario ("SKY;minutes;clock runs;edit in daylight"), so undo, the
+// The hour of the mission. It is one more line of the scenario ("SKY;minutes;clock runs"), so undo, the
 // saves and the other editors get it like any object. Without that line the hour of the map stays as it is.
+//
+// It is the same hour while editing and during the mission: START and STOP do not touch it.
 //
 // Only the machine that runs the game can set the hour; the game itself tells everybody else.
 
@@ -12,8 +14,7 @@ class EDN_Sky
 
 	protected static bool s_bSet;
 	protected static int s_iMinutes = NOON;
-	protected static bool s_bRuns = true;
-	protected static bool s_bDaylight;			// while editing it is always noon
+	protected static bool s_bRuns;
 
 	protected static string s_sDone;			// server: what was set last
 	protected static bool s_bKnown;				// server: the hour of the map was noted down
@@ -26,8 +27,7 @@ class EDN_Sky
 	{
 		s_bSet = false;
 		s_iMinutes = NOON;
-		s_bRuns = true;
-		s_bDaylight = false;
+		s_bRuns = false;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -52,17 +52,14 @@ class EDN_Sky
 	}
 
 	//------------------------------------------------------------------------------------------------
-	static bool Daylight()
-	{
-		return s_bDaylight;
-	}
-
-	//------------------------------------------------------------------------------------------------
-	// "06:45"
+	// "06:45"; the hour of now when the clock runs.
 	static string Text()
 	{
-		int hours = s_iMinutes / 60;
-		int minutes = s_iMinutes - hours * 60;
+		int now = s_iMinutes;
+		if (s_bRuns)
+			now = Now();
+		int hours = now / 60;
+		int minutes = now - hours * 60;
 		return hours.ToString(2) + ":" + minutes.ToString(2);
 	}
 
@@ -86,22 +83,32 @@ class EDN_Sky
 	static void Move(int delta)
 	{
 		int from = s_iMinutes;
-		TimeAndWeatherManagerEntity manager = Manager();
-		if (!s_bSet && manager)
-			from = Math.Round(manager.GetTimeOfTheDay() * 4) * 15;
+		if (!s_bSet || s_bRuns)
+			from = Math.Round(Now() / 15.0) * 15;
 		Set(from + delta);
 	}
 
 	//------------------------------------------------------------------------------------------------
-	static void ToggleRuns()
+	// Minutes after midnight on the clock of the world.
+	protected static int Now()
 	{
-		s_bRuns = !s_bRuns;
+		TimeAndWeatherManagerEntity manager = Manager();
+		if (!manager)
+			return s_iMinutes;
+
+		int now = Math.Floor(manager.GetTimeOfTheDay() * 60 + 0.01);
+		if (now >= DAY)
+			now -= DAY;
+		return now;
 	}
 
 	//------------------------------------------------------------------------------------------------
-	static void ToggleDaylight()
+	// A clock that is stopped stays at the hour it shows.
+	static void ToggleRuns()
 	{
-		s_bDaylight = !s_bDaylight;
+		if (s_bRuns)
+			Set(Now());
+		s_bRuns = !s_bRuns;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -145,10 +152,7 @@ class EDN_Sky
 		int runs = 0;
 		if (s_bRuns)
 			runs = 1;
-		int daylight = 0;
-		if (s_bDaylight)
-			daylight = 1;
-		lines.Insert(string.Format("%1;%2;%3;%4", HEAD, s_iMinutes, runs, daylight));
+		lines.Insert(string.Format("%1;%2;%3", HEAD, s_iMinutes, runs));
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -157,17 +161,16 @@ class EDN_Sky
 	{
 		if (parts.IsEmpty() || parts[0] != HEAD)
 			return false;
-		if (parts.Count() < 4)
+		if (parts.Count() < 3)
 			return true;
 
 		Set(parts[1].ToInt());
 		s_bRuns = parts[2] == "1";
-		s_bDaylight = parts[3] == "1";
 		return true;
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Server, every frame: the hour is only set when something about it changed, or at START and STOP.
+	// Server, every frame: the hour is only set when something about it changed, never at START or STOP.
 	static void Update(float timeSlice)
 	{
 		s_fWait += timeSlice;
@@ -188,8 +191,7 @@ class EDN_Sky
 		}
 
 		// A dedicated server has no scenario of its own while the others edit, only its text.
-		bool playing = EDN_Scenario.IsPlaying();
-		if (!playing && mode && mode.IsHeadless())
+		if (!EDN_Scenario.IsPlaying() && mode && mode.IsHeadless())
 		{
 			if (mode.IsStarting())
 				return;
@@ -212,20 +214,13 @@ class EDN_Sky
 			return;
 		}
 
-		int minutes = s_iMinutes;
-		bool runs = s_bRuns && playing;
-		if (!playing && s_bDaylight)
-			minutes = NOON;
-
-		string wanted = string.Format("%1;%2", minutes, runs);
-		if (playing)
-			wanted += string.Format(";%1", EDN_Live.s_iRun);
+		string wanted = string.Format("%1;%2", s_iMinutes, s_bRuns);
 		if (wanted == s_sDone)
 			return;
 
 		s_sDone = wanted;
-		manager.SetIsDayAutoAdvanced(runs);
-		manager.SetTimeOfTheDay(minutes / 60.0, true);
-		Print(string.Format("[EDEN] Sky: %1 minutes after midnight, the clock runs: %2", minutes, runs), LogLevel.NORMAL);
+		manager.SetIsDayAutoAdvanced(s_bRuns);
+		manager.SetTimeOfTheDay(s_iMinutes / 60.0, true);
+		Print(string.Format("[EDEN] Sky: %1 minutes after midnight, the clock runs: %2", s_iMinutes, s_bRuns), LogLevel.NORMAL);
 	}
 }

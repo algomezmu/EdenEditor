@@ -309,6 +309,10 @@ class EDN_Lang
 		Add("joins you.", "se une a ti.");
 		Add("were already here.", "ya estaban.");
 		Add("soldiers added.", "soldados añadidos.");
+		Add("%1 of your groups added.", "%1 grupos tuyos añadidos.");
+		Add("%1 of them belong to mods that are not loaded.", "%1 son de mods que no están cargados.");
+		Add("Your group %1 is placed: %2 soldiers.", "Grupo %1 colocado: %2 soldados.");
+		Add("Shift: click again to place another one.", "Mayús: haz clic otra vez para colocar otro.");
 		Add("exported:", "Exportado:");
 		Add("what the players find in it", "LO QUE ENCUENTRAN LOS JUGADORES");
 		Add("add things", "AÑADIR");

@@ -370,7 +370,11 @@ class EDN_Team
 	protected static void BackToStart()
 	{
 		if (s_Start)
+		{
+			// The hour stays as it was set last (see EDN_History.KeepSky).
+			s_Start.Put(EDN_Sky.NUMBER, s_Board.Line(EDN_Sky.NUMBER), EDN_Board.FIRST);
 			s_Board.Copy(s_Start);
+		}
 		s_Start = null;
 	}
 

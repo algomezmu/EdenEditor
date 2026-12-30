@@ -104,6 +104,7 @@ class EDN_History
 		if (!start || EDN_Team.NoScreen())
 			return false;
 
+		KeepSky(run, start);
 		if (run && !run.m_aChanges.IsEmpty())
 		{
 			s_aRedo.Clear();
@@ -120,6 +121,28 @@ class EDN_History
 		EDN_Scenario.Restore(lines);
 		EDN_Live.Adopt();
 		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The hour is the same while editing and during the mission: STOP leaves the one that was set last. For the editor
+	// who changed it, it is a step like any other.
+	protected static void KeepSky(EDN_Step run, notnull EDN_Board start)
+	{
+		start.Put(EDN_Sky.NUMBER, EDN_Live.Known().Line(EDN_Sky.NUMBER), EDN_Board.FIRST);
+		if (!run)
+			return;
+
+		foreach (EDN_Change change : run.m_aChanges)
+		{
+			if (change.m_iId != EDN_Sky.NUMBER)
+				continue;
+
+			EDN_Step step = new EDN_Step();
+			step.m_aChanges.Insert(change);
+			s_aUndo.Insert(step);
+			run.m_aChanges.RemoveItemOrdered(change);
+			return;
+		}
 	}
 
 	//------------------------------------------------------------------------------------------------

@@ -33,7 +33,21 @@ class EDN_Soldiers
 	static void Clear()
 	{
 		s_aList.Clear();
+		EDN_Squads.Clear();
 		s_iNextId = EDN_Team.FirstNumber();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static int NewId()
+	{
+		return s_iNextId++;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// This number is taken.
+	static void UseId(int id)
+	{
+		s_iNextId = EDN_Team.NextNumber(s_iNextId, id);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -81,6 +95,18 @@ class EDN_Soldiers
 	}
 
 	//------------------------------------------------------------------------------------------------
+	static bool HasName(string name)
+	{
+		string clean = CleanName(name);
+		foreach (EDN_Soldier soldier : s_aList)
+		{
+			if (soldier.m_sName == clean)
+				return true;
+		}
+		return false;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	static EDN_Soldier Add(string prefab, int side, string name)
 	{
 		if (s_aList.Count() >= MAX)
@@ -121,7 +147,10 @@ class EDN_Soldiers
 				Assign(item, null);
 			}
 		}
-		s_aList.RemoveItem(Find(id));
+		EDN_Soldier soldier = Find(id);
+		if (soldier)
+			EDN_Squads.ForgetSoldier(soldier);
+		s_aList.RemoveItem(soldier);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -193,11 +222,13 @@ class EDN_Soldiers
 	// Text of the scenario
 	//   SOLDIER;id;name;side;character;slot,slot,...;prefab:count,...
 	//------------------------------------------------------------------------------------------------
+	// onlyId: one soldier, or one group with its soldiers. 0 = everything.
 	static void Save(notnull array<string> lines, int onlyId = 0)
 	{
+		EDN_Squad squad = EDN_Squads.Find(onlyId);
 		foreach (EDN_Soldier soldier : s_aList)
 		{
-			if (onlyId != 0 && soldier.m_iId != onlyId)
+			if (onlyId != 0 && soldier.m_iId != onlyId && (!squad || squad.m_aMembers.Find(soldier.m_iId.ToString()) < 0))
 				continue;
 
 			string slots;
@@ -217,12 +248,19 @@ class EDN_Soldiers
 			}
 			lines.Insert(string.Format("SOLDIER;%1;%2;%3;%4;%5;%6", soldier.m_iId, soldier.m_sName, soldier.m_iSide, soldier.m_sBase, slots, extra));
 		}
+
+		if (onlyId == 0)
+			EDN_Squads.Save(lines);
+		else if (squad)
+			lines.Insert(EDN_Squads.LineOf(squad));
 	}
 
 	//------------------------------------------------------------------------------------------------
 	// True when the line was one of ours.
 	static bool Load(notnull array<string> parts)
 	{
+		if (EDN_Squads.Load(parts))
+			return true;
 		if (parts.IsEmpty() || parts[0] != "SOLDIER")
 			return false;
 		EDN_Soldier soldier = Parse(parts);
@@ -238,6 +276,8 @@ class EDN_Soldiers
 	// The editor changed a soldier while the mission runs: he takes the place of the old one.
 	static bool Replace(notnull array<string> parts)
 	{
+		if (EDN_Squads.Load(parts))
+			return true;
 		if (parts.IsEmpty() || parts[0] != "SOLDIER")
 			return false;
 
@@ -267,6 +307,7 @@ class EDN_Soldiers
 	//------------------------------------------------------------------------------------------------
 	static void Drop(int id)
 	{
+		EDN_Squads.Drop(id);
 		s_aList.RemoveItem(Find(id));
 	}
 
@@ -384,6 +425,7 @@ class EDN_Soldiers
 		int repeated;
 		int full;
 		int missing;
+		map<string, string> numbers = new map<string, string>();	// for the groups of the file
 		foreach (string line : lines)
 		{
 			line = line.Trim();
@@ -397,28 +439,41 @@ class EDN_Soldiers
 			soldier.m_iSide = Math.ClampInt(soldier.m_iSide, 0, 4);
 			if (soldier.m_sName.IsEmpty())
 				soldier.m_sName = "Soldier";
-			if (IsRepeated(soldier))
+			string number = soldier.m_iId.ToString();
+			EDN_Soldier twin = FindTwin(soldier);
+			if (twin)
 			{
+				numbers.Set(number, twin.m_iId.ToString());
 				repeated++;
 				continue;
 			}
 			if (s_aList.Count() >= MAX)
 			{
+				numbers.Set(number, soldier.m_sBase);
 				full++;
 				continue;
 			}
 
 			soldier.m_sName = FreeName(soldier.m_sName);
 			soldier.m_iId = s_iNextId++;
+			numbers.Set(number, soldier.m_iId.ToString());
 			s_aList.Insert(soldier);
 			added++;
 			missing += CountMissing(soldier);
 		}
 
-		if (added + repeated + full == 0)
+		int groups;
+		int oldGroups;
+		int fullGroups;
+		EDN_Squads.Import(lines, numbers, groups, oldGroups, fullGroups);
+		repeated += oldGroups;
+		full += fullGroups;
+		if (added + repeated + full + groups == 0)
 			return "There are no soldiers in it.";
 
 		string result = string.Format(EDN_Lang.Tr("%1 soldiers added."), added);
+		if (groups > 0)
+			result += " " + string.Format(EDN_Lang.Tr("%1 of your groups added."), groups);
 		if (repeated > 0)
 			result += " " + string.Format(EDN_Lang.Tr("%1 were already here."), repeated);
 		if (full > 0)
@@ -429,7 +484,8 @@ class EDN_Soldiers
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected static bool IsRepeated(EDN_Soldier soldier)
+	// The same soldier, when he is in the list already.
+	protected static EDN_Soldier FindTwin(EDN_Soldier soldier)
 	{
 		foreach (EDN_Soldier other : s_aList)
 		{
@@ -448,9 +504,9 @@ class EDN_Soldiers
 					same = false;
 			}
 			if (same)
-				return true;
+				return other;
 		}
-		return false;
+		return null;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -1025,9 +1081,8 @@ class EDN_Model
 		if (s_mModels.Find(soldier.m_sBase, known) && known && s_mKits.Find(soldier.m_sBase, kit))
 		{
 			s_Entity = known;
-			if (Replication.IsServer())
-				EDN_Soldiers.Unpack(s_Entity, kit);
-			else
+			// The game refuses to put the kit back on a model that was dressed after an earlier time.
+			if (!Replication.IsServer() || !EDN_Soldiers.Unpack(s_Entity, kit))
 				EDN_Soldiers.GiveBack(s_Entity, s_mSlots.Get(soldier.m_sBase), s_mThings.Get(soldier.m_sBase));
 			GetGame().GetCallqueue().CallLater(Dress, 150, false, soldier, s_Entity, key);
 			GetGame().GetCallqueue().CallLater(Ready, 400, false, s_Entity, key);

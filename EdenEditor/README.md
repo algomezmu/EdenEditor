@@ -134,6 +134,14 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
    - COPY ALL AS TEXT and PASTE SOLDIERS do the same with the clipboard.
    - Importing adds soldiers and never changes the ones there are. One that is already there is not repeated.
 
+### Your own groups
+
+1. Press **SOLDIERS**, then the tab **GROUPS**, then NEW. Give the group a name.
+2. Click soldiers in the list on the right: MY SOLDIERS has the configured ones, ALL CHARACTERS the ones of the game and the mods. The first one is the leader. UP moves a soldier forward, **+** adds another one like him, **-** takes him out. Up to 16 soldiers. EQUIPMENT opens the equipment of that soldier. A plain character becomes a configured soldier of the group first. Changes to a configured soldier count wherever he is used.
+3. Place it with PLACE ON THE MAP, or from **CREATE > GROUPS > MY GROUPS**. Its units are placed as one group: give a waypoint to one of them and all of them go.
+4. A group that is already placed does not change when you change the list, and the window warns about it: delete it and place it again. Its soldiers do show the changes of their equipment.
+5. Groups are saved with the mission. EXPORT / IMPORT takes them along with their soldiers.
+
 ## 9. Keys
 
 Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection, Tab / Shift+Tab next / previous linked object, L lines, Delete remove. Every one of them is also on a button.
@@ -153,8 +161,8 @@ Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection, Tab / Shift+Tab ne
 ## 11. Hour of the mission
 
 - Tab **SYSTEMS**, at the top: MAP, DAWN, DAY, DUSK, NIGHT, and steps of 1 hour and 15 minutes. MAP leaves the hour of the map as it is.
-- **CLOCK RUNS** decides if time passes during the mission. While you edit it always stands still, and STOP brings the hour back.
-- **EDIT BY DAY** keeps noon while you edit a mission that is played at night.
+- The hour is the same while you edit and while the mission runs. START and STOP do not change it. It stays until an editor sets another one, also during the mission.
+- **CLOCK RUNS** decides if time passes. It is off at first.
 - The hour is saved with the mission, goes through UNDO, and is the same for every editor and player.
 
 ## 12. Editing with several people

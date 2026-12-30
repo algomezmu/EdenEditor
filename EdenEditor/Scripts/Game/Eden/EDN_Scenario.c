@@ -1695,6 +1695,31 @@ class EDN_Scenario
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// Returns the number of the new group.
+	protected static int NumberUnits(notnull array<EDN_Item> units)
+	{
+		int group = s_iNextGroup++;
+		foreach (EDN_Item unit : units)
+		{
+			unit.m_iGroup = group;
+		}
+		CleanGroups();
+		return group;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Units that were placed together: one group, and all of them selected.
+	static void JoinUnits(notnull array<EDN_Item> units)
+	{
+		if (units.IsEmpty())
+			return;
+
+		SelectOnly(units[0].m_iId);
+		if (units.Count() > 1)
+			SelectGroup(NumberUnits(units), false);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	static string GroupSelected()
 	{
 		array<EDN_Item> items = {};
@@ -1710,12 +1735,7 @@ class EDN_Scenario
 		if (units.Count() < 2)
 			return "Select two or more units (Shift+click or MULTI) to group them.";
 
-		int group = s_iNextGroup++;
-		foreach (EDN_Item unit : units)
-		{
-			unit.m_iGroup = group;
-		}
-		CleanGroups();
+		int group = NumberUnits(units);
 		return string.Format("Grouped %1 units (group %2).", units.Count(), group);
 	}
 
@@ -3455,7 +3475,7 @@ class EDN_Scenario
 		{
 			array<string> parts = {};
 			line.Split(";", parts, false);
-			if (parts.Count() >= 11 && parts[0].ToInt() > 0 || parts.Count() > 2 && parts[0] == "SOLDIER" || parts[0] == EDN_Sky.HEAD)
+			if (parts.Count() >= 11 && parts[0].ToInt() > 0 || parts.Count() > 2 && (parts[0] == "SOLDIER" || parts[0] == EDN_Squads.HEAD) || parts[0] == EDN_Sky.HEAD)
 				lines.Insert(line);
 		}
 		if (lines.IsEmpty())

@@ -26,6 +26,7 @@ class EDN_Interact
 
 	static int s_iArmed = -1;			// palette index armed for placement
 	static bool s_bPlaceBox;			// the armed prop is a box that offers every configured soldier
+	static int s_iPlaceSquad;			// the group of EDN_Squads that is placed, the armed character is only its leader
 	static int s_iPlaceSoldier;			// the armed character is placed as this configured soldier
 	static bool s_bMulti;				// MULTI toggle: clicks add to the selection
 	static int s_iLinkSource;			// waypoint / trigger id waiting for a target
@@ -596,6 +597,21 @@ class EDN_Interact
 			if (hit[1] - groundY > 3)
 				hit[1] = groundY;
 		}
+		EDN_Squad squad = EDN_Squads.Find(s_iPlaceSquad);
+		if (squad && cat == EDN_ECat.UNIT)
+		{
+			int placed = EDN_Squads.Place(squad, hit, yaw);
+			string note;
+			if (placed < squad.m_aMembers.Count())
+				note = " " + string.Format(EDN_Lang.Tr("%1 of them belong to mods that are not loaded."), squad.m_aMembers.Count() - placed);
+			if (IsShift())
+				note += " " + EDN_Lang.Tr("Shift: click again to place another one.");
+			else
+				s_iArmed = -1;
+			SetStatus(EDN_Lang.RAW + string.Format(EDN_Lang.Tr("Your group %1 is placed: %2 soldiers."), squad.m_sName, placed) + note);
+			return;
+		}
+
 		EDN_Item previous = EDN_Scenario.GetPrimary();
 		EDN_Item item;
 		if (cat == EDN_ECat.TRIGGER || cat == EDN_ECat.EFFECT || cat == EDN_ECat.MARKER)

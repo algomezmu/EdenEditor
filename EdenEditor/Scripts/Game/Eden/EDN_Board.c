@@ -1,5 +1,5 @@
 // The scenario as numbered lines of text (the lines of the saves), and the differences between two of them.
-// Undo, live edit and editing with several people all work with these differences. Soldiers have negative numbers.
+// Undo, live edit and editing with several people all work with these differences. Soldiers and own groups have negative numbers.
 
 class EDN_Change
 {
@@ -27,7 +27,7 @@ class EDN_Board
 		string head = line.Substring(0, cut);
 		if (head == EDN_Sky.HEAD)
 			return EDN_Sky.NUMBER;
-		if (head != "SOLDIER")
+		if (head != "SOLDIER" && head != EDN_Squads.HEAD)
 			return head.ToInt();
 
 		array<string> parts = {};
