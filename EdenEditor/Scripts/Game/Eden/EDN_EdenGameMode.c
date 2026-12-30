@@ -759,6 +759,11 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 		super.EOnFrame(owner, timeSlice);
 		if (!System.IsConsoleApp())
 			EDN_Effects.Update(timeSlice);
+		if (Replication.IsServer())
+		{
+			EDN_Sky.Update(timeSlice);
+			EDN_Props.ServerFrame(timeSlice);
+		}
 
 		if (m_bSession)
 		{
@@ -961,6 +966,7 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 			GetGame().GetCallqueue().CallLater(EDN_ArsenalSync.SendAll, 3000, false, playerId);
 		if (Replication.IsServer())
 		{
+			EDN_Props.Forget(playerId);
 			GetGame().GetCallqueue().CallLater(EDN_Boxes.TellLate, 3000, false, playerId);
 			GetGame().GetCallqueue().CallLater(EDN_Effects.TellLate, 3000, false, playerId);
 		}

@@ -109,6 +109,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	protected SCR_EditBoxComponent m_wSoName;
 	protected SCR_EditBoxComponent m_wSoEdit;
 	protected TextWidget m_wSoBusy;
+	protected string m_sSoNameShown;	// what the name field was filled with
+	protected string m_sWinTextShown;
 
 	// Search bars above the ENTITIES and CREATE lists
 	protected string m_sLeftSearch;
@@ -1678,6 +1680,9 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		}
 		y += 28;
 
+		if (m_iTab == EDN_ECat.SYSTEM && m_sRightSearch.IsEmpty() && m_iView == 0 && !m_bPickSource)
+			y = BuildSky(rx + 8, y + 4, RIGHT_W - 16);
+
 		float listY = y + 2;
 		float listH = m_fH - BOTTOM_H - m_fPreviewH - listY;
 		m_iRightVisible = Math.Floor(listH / ROW_H);
@@ -1697,6 +1702,93 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		BuildPalRows();
 		FillRightRows();
 		BuildPreview(rx, m_fH - BOTTOM_H - m_fPreviewH);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Text in the two languages. Short words like DAY do not go through the table: they would change other texts too.
+	protected static string Say(string english, string spanish)
+	{
+		if (EDN_Lang.IsSpanish())
+			return EDN_Lang.RAW + spanish;
+		return EDN_Lang.RAW + english;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// SYSTEMS tab: the hour of the mission. Returns where the list begins.
+	protected float BuildSky(float x, float y, float w)
+	{
+		MakeBlock(m_wRoot, x, y, w, 116, new Color(0.17, 0.20, 0.25, 0.98));
+		string hour = Say("AS THE MAP", "LA DEL MAPA");
+		if (EDN_Sky.IsSet())
+			hour = EDN_Lang.RAW + EDN_Sky.Text();
+		MakeText(m_wRoot, Say("HOUR OF THE MISSION", "HORA DE LA PARTIDA"), x + 8, y + 2, 190, 26, 13, false, new Color(0.8, 0.8, 0.8, 1));
+		MakeText(m_wRoot, hour, x + w - 128, y + 2, 120, 26, 15, true, new Color(1, 0.75, 0.3, 1));
+
+		array<string> names = {Say("MAP", "MAPA"), Say("DAWN", "ALBA"), Say("DAY", "DÍA"), Say("DUSK", "OCASO"), Say("NIGHT", "NOCHE")};
+		float bw = (w - 8 - 16) / 5;
+		foreach (int i, string label : names)
+		{
+			MakeButton(m_wRoot, "edn_sky_" + i, label, x + 4 + i * (bw + 4), y + 30, bw, 25, 12);
+		}
+
+		array<string> steps = {"-1 h", "-15 min", "+15 min", "+1 h"};
+		float sw = (w - 8 - 12) / 4;
+		foreach (int s, string step : steps)
+		{
+			MakeButton(m_wRoot, "edn_skym_" + s, EDN_Lang.RAW + step, x + 4 + s * (sw + 4), y + 58, sw, 25, 12);
+		}
+
+		string runs = Say("CLOCK RUNS: NO", "PASA EL TIEMPO: NO");
+		if (EDN_Sky.Runs())
+			runs = Say("CLOCK RUNS: YES", "PASA EL TIEMPO: SÍ");
+		string daylight = Say("EDIT BY DAY: NO", "EDITAR DE DÍA: NO");
+		if (EDN_Sky.Daylight())
+			daylight = Say("EDIT BY DAY: YES", "EDITAR DE DÍA: SÍ");
+		float hw = (w - 8 - 4) / 2;
+		MakeButton(m_wRoot, "edn_skyr", runs, x + 4, y + 86, hw, 25, 12);
+		MakeButton(m_wRoot, "edn_skyd", daylight, x + 8 + hw, y + 86, hw, 25, 12);
+		return y + 120;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected bool OnSkyClick(string name)
+	{
+		if (Is(name, "edn_sky_"))
+		{
+			int part = Num(name, "edn_sky_");
+			if (part == 0)
+				EDN_Sky.Clear();
+			else if (part == 1)
+				EDN_Sky.Set(EDN_Sky.Dawn());
+			else if (part == 2)
+				EDN_Sky.Set(12 * 60);
+			else if (part == 3)
+				EDN_Sky.Set(EDN_Sky.Dusk());
+			else
+				EDN_Sky.Set(0);
+		}
+		else if (Is(name, "edn_skym_"))
+		{
+			array<int> minutes = {-60, -15, 15, 60};
+			EDN_Sky.Move(minutes[Num(name, "edn_skym_")]);
+		}
+		else
+		{
+			// Both only mean something with an hour of its own.
+			if (!EDN_Sky.IsSet())
+				EDN_Sky.Move(0);
+			if (name == "edn_skyr")
+				EDN_Sky.ToggleRuns();
+			else
+				EDN_Sky.ToggleDaylight();
+		}
+
+		if (EDN_Sky.IsSet())
+			EDN_Interact.SetStatus(Say("The mission starts at ", "La partida empieza a las ") + EDN_Sky.Text() + ".");
+		else
+			EDN_Interact.SetStatus(Say("The mission has the hour of the map.", "La partida tiene la hora del mapa."));
+		EDN_Interact.MarkDirty();
+		return true;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2391,6 +2483,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return;
 		}
 
+		// Only what was typed here: another editor may have changed the text in the meantime.
+		if (typed == m_sWinTextShown)
+			return;
+
 		typed.Replace(";", ",");
 		item.m_sText = typed;
 	}
@@ -2609,6 +2705,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			y += 38;
 			MakeText(host, "OR YOUR OWN TEXT", lx, y, 170, 30, 14, false, dim);
 			m_wWinEdit = MakeEdit(host, cx, y, cw, 30, item.m_sText, false, "edn_ed_win");
+			m_sWinTextShown = item.m_sText;
 			y += 38;
 
 			MakeText(host, "LAUNCH EFFECTS", lx, y, 170, 30, 14, false, dim);
@@ -2744,6 +2841,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			y += 38;
 			MakeText(host, "TEXT ON THE MAP", lx, y, 170, 30, 14, false, dim);
 			m_wWinEdit = MakeEdit(host, cx, y, cw, 30, item.m_sText, m_bWinFocus, "edn_ed_win");
+			m_sWinTextShown = item.m_sText;
 			m_bWinFocus = false;
 			y += 38;
 			MakeText(host, "The marker appears on the map (M) while the scenario runs. Empty text = kind name.", lx, y, dw - 32, 20, 12, false, hint);
@@ -3019,6 +3117,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (!m_wSoName || !soldier)
 			return;
 
+		// Only what was typed here: another editor may have changed the name in the meantime.
+		if (m_wSoName.GetValue() == m_sSoNameShown)
+			return;
+
 		string typed = EDN_Soldiers.CleanName(m_wSoName.GetValue());
 		if (typed.IsEmpty() || typed == soldier.m_sName)
 			return;
@@ -3218,6 +3320,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		{
 			MakeText(host, "NAME", bx, y, 120, 28, 13, false, dim);
 			m_wSoName = MakeEdit(host, bx + 124, y, bw - 124, 28, soldier.m_sName, m_bSoNameFocus, "edn_ed_soname");
+			m_sSoNameShown = soldier.m_sName;
 			m_bSoNameFocus = false;
 			y += 32;
 			MakeText(host, EDN_Gear.KindName(EDN_Gear.CHARACTER), bx, y, 120, 26, 13, false, dim);
@@ -3362,12 +3465,6 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	//------------------------------------------------------------------------------------------------
 	protected void FindBoxes(string source, notnull array<int> found)
 	{
-		if (!m_sSoSearch.IsEmpty() || !source.IsEmpty())
-		{
-			EDN_Palette.Search(m_sSoSearch, EDN_ECat.OBJECT, -1, source, 5000, found);
-			return;
-		}
-
 		string props = "Prefabs/Props/";
 		array<string> models = {
 			"Military/Arsenal/ArsenalBoxes/US/ArsenalBox_US.et", "Military/Arsenal/ArsenalBoxes/USSR/ArsenalBox_USSR.et",
@@ -3383,9 +3480,42 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		foreach (string model : models)
 		{
 			int index = EDN_Palette.IndexOf(props + model);
-			if (index >= 0)
+			if (index >= 0 && (source.IsEmpty() || source == EDN_Palette.VANILLA))
 				found.Insert(index);
 		}
+
+		// The mods: what is called like a box.
+		array<int> objects = {};
+		if (source != EDN_Palette.VANILLA)
+			EDN_Palette.Search(string.Empty, EDN_ECat.OBJECT, -1, source, 20000, objects);
+		foreach (int object : objects)
+		{
+			if (EDN_Palette.GetSource(object) != EDN_Palette.VANILLA && IsBoxName(EDN_Palette.GetPrefab(object)))
+				found.Insert(object);
+		}
+
+		if (m_sSoSearch.IsEmpty())
+			return;
+
+		for (int i = found.Count() - 1; i >= 0; i--)
+		{
+			if (!MatchesSearch(EDN_Palette.GetLabel(found[i]) + " " + EDN_Palette.Shown(found[i]), m_sSoSearch))
+				found.RemoveOrdered(i);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static bool IsBoxName(string prefab)
+	{
+		string name = FilePath.StripPath(prefab);
+		name.ToLower();
+		array<string> others = {"mailbox", "fusebox", "postbox", "sandbox", "letterbox", "junctionbox", "switchbox", "electric", "phonebox", "boxing", "crater"};
+		foreach (string other : others)
+		{
+			if (name.Contains(other))
+				return false;
+		}
+		return name.Contains("box") || name.Contains("crate") || name.Contains("chest") || name.Contains("arsenal");
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -3436,7 +3566,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (characters)
 			title = EDN_Gear.KindName(EDN_Gear.CHARACTER);
 		if (boxes)
-			title = "TYPES OF BOX (search: any object)";
+			title = "TYPES OF BOX";
 		m_wSoEdit = MakeEdit(host, x, top, w - 170, 28, m_sSoSearch, m_bSoFocus, "edn_ed_so");
 		m_bSoFocus = false;
 		string modText = EDN_Lang.Tr("ALL MODS");
@@ -4123,6 +4253,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return OnSoldierClick(name);
 		if (Is(name, "edn_lv_"))
 			return OnLeaveClick(name);
+		if (Is(name, "edn_sky") && button == 0)
+			return OnSkyClick(name);
 
 		if (Is(name, "edn_ed_"))
 		{

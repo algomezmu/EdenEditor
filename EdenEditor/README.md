@@ -123,7 +123,7 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
 
 1. Press **SOLDIERS** in the top bar, then NEW. Choose the character, and then what he wears, his weapons and the extra things he carries. The picture shows the result. A new weapon brings its own magazines.
 2. **PLACE ON THE MAP** places him as a unit. Right-click a unit already placed: CONFIGURED SOLDIER changes it into one of the list, and CHANGE HIS EQUIPMENT... makes a new configured soldier from it.
-3. **PLACE THIS BOX ON THE MAP** (green bar of the window) puts a box that offers every configured soldier. Press **BOX** to choose its type: arsenal boxes, wooden crates, plastic crates in several colours, or any object with the search. For a box that is already placed, the same button changes its type and keeps what it offers.
+3. **PLACE THIS BOX ON THE MAP** (green bar of the window) puts a box that offers every configured soldier. Press **BOX** to choose its type: arsenal boxes, wooden crates, plastic crates in several colours, or the boxes of a mod. For a box that is already placed, the same button changes its type and keeps what it offers.
    To set it by hand:
 3. **For the players:** right-click a box (any object works) and choose SOLDIERS IN THE BOX. Mark which ones the box offers and what can be done with them: TAKE THE EQUIPMENT, SOLDIER JOINS THE PLAYER, or both.
 4. In the game the player goes to the box and uses **Configured soldiers**. The soldiers who join follow him (12 at most).
@@ -150,12 +150,19 @@ Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection, Tab / Shift+Tab ne
 4. While the mission runs, the units you see are the server's; your own preview is put away until STOP.
 5. **CLEAN MAP** (top bar) removes what old runs left on the server's map (units, groups, waypoints, effects, vehicles). The server also does it once, 20 seconds after it starts, because it saves and reloads the world.
 
-## 11. Editing with several people
+## 11. Hour of the mission
+
+- Tab **SYSTEMS**, at the top: MAP, DAWN, DAY, DUSK, NIGHT, and steps of 1 hour and 15 minutes. MAP leaves the hour of the map as it is.
+- **CLOCK RUNS** decides if time passes during the mission. While you edit it always stands still, and STOP brings the hour back.
+- **EDIT BY DAY** keeps noon while you edit a mission that is played at night.
+- The hour is saved with the mission, goes through UNDO, and is the same for every editor and player.
+
+## 12. Editing with several people
 
 - **Dedicated server:** every logged in admin edits the same mission. The server keeps it, so who comes in later gets it, and it is still there after a lost connection. It is lost when the server restarts: SAVE it.
 - **Hosted game:** press **EDITORS** in the top bar and switch **CAN EDIT** on for the players that may edit with you.
 - Everybody sees the changes of the others, while editing and during the mission. The name and the camera of the others are drawn in the world, and GO TO in the EDITORS window takes you there.
-- What somebody has selected has a ring with his name. The others cannot select, move or delete it until he lets go, or does nothing for two minutes.
+- What somebody has selected has a ring with his name. The others cannot select, move or delete it until he lets go, or does nothing for two minutes. Who needs it anyway clicks it a second time and takes it.
 - UNDO and REDO only touch your own changes. What somebody else changed after you stays as it is.
 - START, STOP, NEW and LOAD count for everybody. NEW and LOAD ask first when somebody else is editing. JOIN and PLAY AS are only for you.
 - SAVE writes the file on your own computer.

@@ -2604,6 +2604,8 @@ class EDN_Scenario
 	// Forgets everything without touching entities (a new world session starts: old entities are gone).
 	static void ResetSession()
 	{
+		EDN_Props.Reset();
+		EDN_Sky.Reset();
 		s_aItems.Clear();
 		s_aSel.Clear();
 		EDN_Team.Reset();
@@ -2637,6 +2639,7 @@ class EDN_Scenario
 		s_aItems.Clear();
 		s_aSel.Clear();
 		EDN_Soldiers.Clear();
+		EDN_Sky.Clear();
 		s_sName = string.Empty;
 	}
 
@@ -3196,6 +3199,7 @@ class EDN_Scenario
 	// One text line per object (see Load for the field order).
 	protected static void BuildLines(notnull array<string> lines)
 	{
+		EDN_Sky.Save(lines);
 		EDN_Soldiers.Save(lines);
 		foreach (EDN_Item item : s_aItems)
 		{
@@ -3451,7 +3455,7 @@ class EDN_Scenario
 		{
 			array<string> parts = {};
 			line.Split(";", parts, false);
-			if (parts.Count() >= 11 && parts[0].ToInt() > 0 || parts.Count() > 2 && parts[0] == "SOLDIER")
+			if (parts.Count() >= 11 && parts[0].ToInt() > 0 || parts.Count() > 2 && parts[0] == "SOLDIER" || parts[0] == EDN_Sky.HEAD)
 				lines.Insert(line);
 		}
 		if (lines.IsEmpty())
@@ -3779,7 +3783,7 @@ class EDN_Scenario
 		{
 			array<string> parts = {};
 			line.Split(";", parts, false);
-			if (EDN_Soldiers.Load(parts))
+			if (EDN_Sky.Load(parts) || EDN_Soldiers.Load(parts))
 				continue;
 
 			EDN_Item item = new EDN_Item();
@@ -3908,7 +3912,9 @@ class EDN_Scenario
 			if (!removed.m_sAfter.IsEmpty())
 				continue;
 
-			if (removed.m_iId < 0)
+			if (removed.m_iId == EDN_Sky.NUMBER)
+				EDN_Sky.Clear();
+			else if (removed.m_iId < 0)
 				EDN_Soldiers.Drop(-removed.m_iId);
 			else
 				RemoveItem(Find(removed.m_iId));
@@ -3922,6 +3928,8 @@ class EDN_Scenario
 
 			array<string> parts = {};
 			change.m_sAfter.Split(";", parts, false);
+			if (EDN_Sky.Load(parts))
+				continue;
 			if (EDN_Soldiers.Replace(parts))
 			{
 				dressed.Insert(-change.m_iId);
@@ -3970,7 +3978,7 @@ class EDN_Scenario
 	protected static void InsertAfter(EDN_Item item, int prev)
 	{
 		int at = -1;
-		if (prev < 0 || prev == EDN_Board.FIRST)
+		if (prev < 0 || prev == EDN_Board.FIRST || prev == EDN_Sky.NUMBER)
 			at = 0;
 		else if (prev > 0)
 		{

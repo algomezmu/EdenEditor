@@ -4,7 +4,8 @@
 //  - Dedicated server: every logged in admin is an editor. The server keeps the mission as text, also when nobody is there.
 //  - Hosted game: the host is an editor, and he says which of the other players are (EDITORS button).
 //
-// What an editor has selected cannot be selected by the others, so nobody moves or deletes it at the same time.
+// What an editor has selected is his, so that nobody moves or deletes it at the same time. Who needs it clicks it a second
+// time and takes it: the last one who picked an object has it.
 
 enum EDN_ETell
 {
@@ -46,6 +47,7 @@ class EDN_Peer
 	vector m_vCam;
 	string m_sLook;
 	ref array<int> m_aSel = {};
+	ref map<int, int> m_mSince = new map<int, int>();	// object -> when he picked it, by the clock of this machine
 	int m_iTick;			// last time that he did something
 }
 
@@ -55,6 +57,8 @@ class EDN_Team
 	protected static const int CHUNK = 600;
 	protected static const int MAX_SELECTED = 80;
 	protected static const int IDLE_MS = 120000;	// who does nothing for this long holds nothing
+	protected static const int SAME_MS = 1500;		// two who pick an object this close together did it at the same time
+	protected static const int ASK_MS = 6000;		// time for the second click that takes an object
 
 	// Server
 	protected static ref array<ref EDN_Editor> s_aEditors = {};
@@ -69,6 +73,8 @@ class EDN_Team
 	// Every editor
 	protected static ref array<ref EDN_Peer> s_aPeers = {};
 	protected static ref map<int, int> s_mHeld = new map<int, int>();	// object -> index of who has it
+	protected static ref map<int, int> s_mMine = new map<int, int>();	// object -> when this editor picked it
+	protected static ref map<int, int> s_mAsked = new map<int, int>();	// object of somebody else -> first click on it
 	protected static int s_iSlot;
 	protected static string s_sText;
 	protected static string s_sToldName;
@@ -87,6 +93,8 @@ class EDN_Team
 		s_sName = string.Empty;
 		s_aPeers.Clear();
 		s_mHeld.Clear();
+		s_mMine.Clear();
+		s_mAsked.Clear();
 		s_iSlot = 0;
 		s_sText = string.Empty;
 		s_sToldName = string.Empty;
@@ -504,6 +512,7 @@ class EDN_Team
 		{
 			case EDN_ETell.WELCOME:
 				s_iSlot = arg;
+				EDN_Live.ForgetWaiting();
 				EDN_Scenario.UseNumbers();
 				break;
 			case EDN_ETell.FULL:
@@ -612,6 +621,9 @@ class EDN_Team
 	//------------------------------------------------------------------------------------------------
 	protected static void ReadLook(notnull EDN_Peer peer)
 	{
+		map<int, int> before = new map<int, int>();
+		before.Copy(peer.m_mSince);
+		peer.m_mSince.Clear();
 		peer.m_aSel.Clear();
 		array<string> halves = {};
 		peer.m_sLook.Split(";", halves, false);
@@ -629,14 +641,44 @@ class EDN_Team
 		halves[1].Split(",", ids, true);
 		foreach (string id : ids)
 		{
-			peer.m_aSel.Insert(id.ToInt());
+			int number = id.ToInt();
+			int since;
+			if (!before.Find(number, since))
+				since = System.GetTickCount();
+			peer.m_aSel.Insert(number);
+			peer.m_mSince.Set(number, since);
 		}
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Who has what. When two of them picked the same object in the same moment, the one with the lower number keeps it.
+	// When each selected object was picked.
+	protected static void NoteMine()
+	{
+		array<int> gone = {};
+		foreach (int old, int tick : s_mMine)
+		{
+			if (!EDN_Scenario.IsSelected(old))
+				gone.Insert(old);
+		}
+		foreach (int lost : gone)
+		{
+			s_mMine.Remove(lost);
+		}
+
+		array<EDN_Item> items = {};
+		EDN_Scenario.GetSelectedItems(items);
+		foreach (EDN_Item item : items)
+		{
+			if (!s_mMine.Contains(item.m_iId))
+				s_mMine.Set(item.m_iId, System.GetTickCount());
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Who has what: the last one who picked it. When two of them did it in the same moment, the one with the lower number.
 	protected static void HoldAgain()
 	{
+		NoteMine();
 		s_mHeld.Clear();
 		int now = System.GetTickCount();
 		int me = 0;
@@ -653,11 +695,14 @@ class EDN_Team
 			{
 				if (EDN_Scenario.IsSelected(id))
 				{
-					if (peer.m_iPlayer > me || EDN_Interact.IsDragging())
+					int later = peer.m_mSince.Get(id) - s_mMine.Get(id);
+					bool same = Math.AbsInt(later) < SAME_MS;
+					if (EDN_Interact.IsDragging() || !same && later < 0 || same && peer.m_iPlayer > me)
 						continue;
 
 					EDN_Scenario.Deselect(id);
-					EDN_Interact.SetStatus(string.Format(EDN_Lang.Tr("%1 is working on that object."), peer.m_sName));
+					s_mMine.Remove(id);
+					EDN_Interact.SetStatus(string.Format(EDN_Lang.Tr("%1 has that object now."), peer.m_sName));
 				}
 				s_mHeld.Set(id, i);
 			}
@@ -705,14 +750,30 @@ class EDN_Team
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// False, with a message, when somebody else has the object.
+	// False, with a message, when somebody else has the object. The second click takes it.
 	static bool MayTake(int id)
 	{
 		EDN_Peer holder = Holder(id);
 		if (!holder)
 			return true;
 
-		EDN_Interact.SetStatus(string.Format(EDN_Lang.Tr("%1 is working on that object."), holder.m_sName));
+		int now = System.GetTickCount();
+		int asked;
+		if (s_mAsked.Find(id, asked) && now - asked < ASK_MS)
+		{
+			// The clicks of a double click are one.
+			if (now - asked < 400)
+				return false;
+
+			s_mAsked.Remove(id);
+			s_mMine.Set(id, now);
+			s_mHeld.Remove(id);
+			EDN_Interact.SetStatus(string.Format(EDN_Lang.Tr("You took the object from %1."), holder.m_sName));
+			return true;
+		}
+
+		s_mAsked.Set(id, now);
+		EDN_Interact.SetStatus(string.Format(EDN_Lang.Tr("%1 is working on that object. Click it again to take it."), holder.m_sName));
 		return false;
 	}
 
@@ -749,6 +810,7 @@ class EDN_Team
 	// Editor, every frame that the editor is on screen.
 	static void EditorFrame(notnull EDN_EdenGameMode mode, float timeSlice)
 	{
+		NoteMine();
 		string name = EDN_Scenario.GetName();
 		if (name != s_sToldName)
 		{

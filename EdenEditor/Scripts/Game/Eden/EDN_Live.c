@@ -137,6 +137,13 @@ class EDN_Live
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// He comes in again: what was not confirmed before will never be, and may not keep out what the others change.
+	static void ForgetWaiting()
+	{
+		s_mWaiting.Clear();
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// Undo / redo: changes the objects and hands it on, without making a new step.
 	static void ApplyOwn(notnull array<ref EDN_Change> changes)
 	{

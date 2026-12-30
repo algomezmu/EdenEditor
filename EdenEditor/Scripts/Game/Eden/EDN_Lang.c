@@ -228,7 +228,9 @@ class EDN_Lang
 		Add("%1 stopped editing.", "%1 ha dejado de editar.");
 		Add("%1 started the mission.", "%1 ha iniciado la misión.");
 		Add("%1 stopped the mission.", "%1 ha parado la misión.");
-		Add("%1 is working on that object.", "%1 está trabajando con ese objeto.");
+		Add("%1 is working on that object. Click it again to take it.", "%1 está trabajando con ese objeto. Haz clic otra vez para cogerlo tú.");
+		Add("%1 has that object now.", "%1 tiene ahora ese objeto.");
+		Add("You took the object from %1.", "Le has cogido el objeto a %1.");
 		Add("undone, except what somebody else changed after you.", "Deshecho, salvo lo que otra persona cambió después.");
 		Add("redone, except what somebody else changed.", "Rehecho, salvo lo que otra persona ha cambiado.");
 		Add("another editor is trying a unit: wait, or press stop.", "Otro editor está probando una unidad: espera o pulsa PARAR.");
@@ -500,7 +502,7 @@ class EDN_Lang
 		Add("BOX:", "CAJA:");
 		Add("PLACE THIS BOX ON THE MAP", "COLOCAR ESTA CAJA EN EL MAPA");
 		Add("The players take the configured soldiers from it. Press BOX to choose another type.", "Los jugadores cogen de ella los soldados configurados. Pulsa CAJA para elegir otro tipo.");
-		Add("TYPES OF BOX (search: any object)", "TIPOS DE CAJA (buscar: cualquier objeto)");
+		Add("TYPES OF BOX", "TIPOS DE CAJA");
 		Add("Make a soldier first (NEW): the box offers the configured soldiers.", "Crea antes un soldado (NUEVO): la caja ofrece los soldados configurados.");
 		Add("Placing the box: click the terrain.", "Colocando la caja: haz clic en el terreno.");
 		Add("It offers every configured soldier: right-click it to change that.", "Ofrece todos los soldados configurados: clic derecho en ella para cambiarlo.");
