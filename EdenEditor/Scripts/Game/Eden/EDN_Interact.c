@@ -430,6 +430,8 @@ class EDN_Interact
 				continue;
 			if (exclude && exclude.Find(item.m_iId) >= 0)
 				continue;
+			if (!EDN_View.InView(item))
+				continue;
 
 			vector center = EDN_Scenario.At(item) + Vector(0, 1.5, 0);
 			if (item.m_iVehicle > 0)
@@ -702,6 +704,7 @@ class EDN_Interact
 
 		EDN_Favourites.Used(s_iArmed);
 		EDN_Scenario.SelectOnly(item.m_iId);
+		EDN_View.Reveal(item);
 		if (cat == EDN_ECat.WAYPOINT)
 		{
 			// The tool stays armed: the next waypoint continues the route of the same unit / group.
@@ -1055,6 +1058,20 @@ class EDN_Interact
 		for (int i = 0; i < EDN_Scenario.Count(); i++)
 		{
 			EDN_Item item = EDN_Scenario.Get(i);
+			if (!EDN_View.InView(item))
+			{
+				// Not drawn, but the objects that are drawn still need to know their leader and the waypoint before.
+				EDN_Item known;
+				if (item.m_iCat == EDN_ECat.UNIT && item.m_iGroup > 0 && !leaders.Find(item.m_iGroup, known))
+					leaders.Insert(item.m_iGroup, item);
+				if (item.m_iCat == EDN_ECat.WAYPOINT && item.m_iLink != 0 && EDN_Scenario.Find(item.m_iLink))
+				{
+					if (!EDN_Scenario.IsCycle(item) && !firstWp.Find(item.m_iLink, known))
+						firstWp.Insert(item.m_iLink, item);
+					lastWp.Set(item.m_iLink, item);
+				}
+				continue;
+			}
 			int color = EDN_Scenario.SectionColor(EDN_Scenario.SectionOf(item));
 			float radius = 0.4;
 			bool selected = EDN_Scenario.IsSelected(item.m_iId);

@@ -490,6 +490,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			labels.Insert("SPEED: " + EDN_Scenario.SpeedName(primary.m_iSpeed));
 			names.Insert("edn_cm_behav");
 			labels.Insert("BEHAVIOUR: " + EDN_Scenario.BehaviorName(primary.m_iBehavior));
+			names.Insert("edn_cm_skill");
+			labels.Insert(EDN_Lang.RAW + EDN_Lang.Tr("DIFFICULTY") + ": " + EDN_Lang.Tr(EDN_Skill.Name(primary.m_iSkill)));
 			names.Insert("edn_cm_seat");
 			labels.Insert("SEAT: " + EDN_Crew.SeatName(primary.m_iSeat));
 			names.Insert("edn_cm_inveh");
@@ -642,6 +644,21 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 						SetOrder(mate, name, value);
 				}
 			}
+		}
+		else if (name == "edn_cm_skill")
+		{
+			int level = primary.m_iSkill + 1;
+			if (level > EDN_Skill.EXPERT)
+				level = EDN_Skill.MISSION;
+			foreach (EDN_Item soldier : items)
+			{
+				if (soldier.m_iCat == EDN_ECat.UNIT || soldier.m_iCat == EDN_ECat.GROUP)
+					soldier.m_iSkill = level;
+			}
+			if (level == EDN_Skill.MISSION)
+				EDN_Interact.SetStatus(Say("The difficulty of the mission (SYSTEMS tab).", "La dificultad de la misión (pestaña SISTEMAS)."));
+			else
+				EDN_Interact.SetStatus(EDN_Skill.About(level));
 		}
 		else if (name == "edn_cm_seat" || name == "edn_cm_inveh")
 		{
@@ -915,7 +932,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		float panelH = m_fH - TOP_H - BOTTOM_H;
 		MakeBlock(m_wRoot, 0, TOP_H, LEFT_W, panelH, new Color(0.14, 0.14, 0.14, 0.90));
 		MakeBlock(m_wRoot, 0, TOP_H, LEFT_W, 30, new Color(0.20, 0.20, 0.20, 0.98));
-		MakeText(m_wRoot, string.Format("ENTITIES (%1)", EDN_Scenario.Count()), 12, TOP_H, 150, 30, 15, false, new Color(1, 1, 1, 1));
+		string countText = EDN_Scenario.Count().ToString();
+		if (!EDN_View.IsAll())
+			countText = EDN_View.CountShown().ToString() + "/" + countText;
+		MakeText(m_wRoot, string.Format("ENTITIES (%1)", countText), 12, TOP_H, 150, 30, 15, false, new Color(1, 1, 1, 1));
 		MakeButton(m_wRoot, "edn_lines", EDN_Links.LinesLabel(), LEFT_W - 166, TOP_H + 3, 158, 24, 12);
 
 		m_wLeftEdit = MakeSearch(8, TOP_H + 34, LEFT_W - 16, m_sLeftSearch, "edn_ed_left", "edn_lclr", "Search placed objects");
@@ -923,8 +943,18 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			m_wLeftEdit.ActivateWriteMode(true);
 		m_bLeftWrite = false;
 
-		float listY = TOP_H + 72;
-		float listH = panelH - 72 - ATTR_H;
+		// Which kinds of objects are shown
+		float viewW = (LEFT_W - 16) / 3;
+		MakeButton(m_wRoot, "edn_vw_all", Say("SHOW ALL", "VER TODO"), 8, TOP_H + 70, viewW - 2, 21, 11);
+		for (int v = 0; v < EDN_View.COUNT; v++)
+		{
+			int cell = v + 1;
+			int line = cell / 3;
+			MakeButton(m_wRoot, "edn_vw_" + v, EDN_View.Name(v), 8 + (cell - line * 3) * viewW, TOP_H + 70 + line * 23, viewW - 2, 21, 11);
+		}
+
+		float listY = TOP_H + 142;
+		float listH = panelH - 142 - ATTR_H;
 		int visible = Math.Floor(listH / ROW_H);
 		m_iLeftVisible = visible;
 		m_fLeftListW = LEFT_W;
@@ -1313,7 +1343,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			for (int i = 0; i < EDN_Scenario.Count(); i++)
 			{
 				EDN_Item candidate = EDN_Scenario.Get(i);
-				if (EDN_Scenario.SectionOf(candidate) == sec && MatchesSearch(string.Format("%1 %2 %3 %4 %5", candidate.m_iId, candidate.m_sLabel, candidate.m_sText, EDN_Scenario.SectionName(sec), EDN_Scenario.NameOf(candidate)), m_sLeftSearch))
+				if (EDN_View.InList(candidate) && EDN_Scenario.SectionOf(candidate) == sec && MatchesSearch(string.Format("%1 %2 %3 %4 %5", candidate.m_iId, candidate.m_sLabel, candidate.m_sText, EDN_Scenario.SectionName(sec), EDN_Scenario.NameOf(candidate)), m_sLeftSearch))
 					items.Insert(candidate);
 			}
 			if (items.IsEmpty())
@@ -1808,7 +1838,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	// SYSTEMS tab: the hour of the mission. Returns where the list begins.
 	protected float BuildSky(float x, float y, float w)
 	{
-		MakeBlock(m_wRoot, x, y, w, 172, new Color(0.17, 0.20, 0.25, 0.98));
+		MakeBlock(m_wRoot, x, y, w, 200, new Color(0.17, 0.20, 0.25, 0.98));
 		string hour = Say("AS THE MAP", "LA DEL MAPA");
 		if (EDN_Sky.IsSet())
 			hour = EDN_Lang.RAW + EDN_Sky.Text();
@@ -1838,12 +1868,22 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (EDN_Rules.s_bKeepKit)
 			keep = Say("AFTER DYING: LAST EQUIPMENT FROM A BOX", "AL MORIR: ÚLTIMO EQUIPO DE UNA CAJA");
 		MakeButton(m_wRoot, "edn_skyk", keep, x + 4, y + 142, w - 8, 25, 11);
-		return y + 176;
+		MakeButton(m_wRoot, "edn_skyd", Say("DIFFICULTY", "DIFICULTAD") + ": " + EDN_Lang.Tr(EDN_Skill.Name(EDN_Rules.s_iSkill)), x + 4, y + 170, w - 8, 25, 12);
+		return y + 204;
 	}
 
 	//------------------------------------------------------------------------------------------------
 	protected bool OnSkyClick(string name)
 	{
+		if (name == "edn_skyd")
+		{
+			EDN_Rules.s_iSkill++;
+			if (EDN_Rules.s_iSkill > EDN_Skill.EXPERT)
+				EDN_Rules.s_iSkill = EDN_Skill.EASY;
+			EDN_Interact.SetStatus(EDN_Skill.About(EDN_Rules.s_iSkill) + " " + EDN_Lang.Tr(Say("For all the soldiers of the computer, yours too. Right-click a unit to give it another one.", "Para todos los soldados de la IA, también los aliados. Clic derecho en una unidad para darle otra.")));
+			EDN_Interact.MarkDirty();
+			return true;
+		}
 		if (name == "edn_skyk")
 		{
 			EDN_Rules.s_bKeepKit = !EDN_Rules.s_bKeepKit;
@@ -3044,7 +3084,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			MakeButton(host, "edn_win_drop", "PICK VEHICLES IN VIEW", cx, y, cw * 0.5 - 2, 30, 13);
 			MakeButton(host, "edn_win_dropclr", "CLEAR LIST", cx + cw * 0.5 + 2, y, cw * 0.5 - 2, 30, 13);
 			y += 32;
-			MakeText(host, NameList(item.m_aDrop), cx, y, cw, 22, 12, false, hint);
+			string whoText = Say("WHO: THE PASSENGERS", "QUIÉN: LOS PASAJEROS");
+			if (item.m_bDropAll)
+				whoText = Say("WHO: EVERYBODY", "QUIÉN: TODOS");
+			MakeButton(host, "edn_win_dropwho", whoText, cx, y, cw * 0.5 - 2, 24, 12);
+			MakeText(host, NameList(item.m_aDrop), cx + cw * 0.5 + 2, y, cw * 0.5 - 2, 24, 12, false, hint);
 			y += 26;
 			string boardText = NameList(item.m_aBoard);
 			EDN_Item carrier = EDN_Scenario.Find(item.m_iBoardVehicle);
@@ -3514,7 +3558,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			EDN_Interact.s_iLinkSource = item.m_iId;
 			EDN_Interact.s_iPickKind = 4;
 			m_iWin = 0;
-			EDN_Interact.SetStatus("Click vehicles: their soldiers get out when the trigger fires, driver and gunners stay. Click empty ground (or right-click) when done.");
+			EDN_Interact.SetStatus("Click vehicles: their soldiers get out when the trigger fires. Click empty ground (or right-click) when done.");
 		}
 		else if (name == "edn_win_board")
 		{
@@ -3532,6 +3576,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		else if (name == "edn_win_offer")
 		{
 			OpenSoldiers(m_iSoldier, item.m_iId);
+		}
+		else if (name == "edn_win_dropwho")
+		{
+			item.m_bDropAll = !item.m_bDropAll;
+			if (item.m_bDropAll)
+				EDN_Interact.SetStatus(Say("Driver and gunners get out too. The crew forgets its route and fights on foot.", "Bajan también conductor y artilleros. La tripulación olvida su ruta y combate a pie."));
+			else
+				EDN_Interact.SetStatus(Say("Only the passengers get out. Driver and gunners stay and go on.", "Bajan solo los pasajeros. Conductor y artilleros se quedan y siguen."));
 		}
 		else if (name == "edn_win_dropclr")
 		{
@@ -4954,6 +5006,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return blue;
 		if (name == "edn_lines" && EDN_Links.Lines() != EDN_Links.LINES_ALL)
 			return blue;
+		if (name == "edn_vw_all" && EDN_View.IsAll())
+			return blue;
+		if (Is(name, "edn_vw_") && name != "edn_vw_all" && EDN_View.IsOn(Num(name, "edn_vw_")))
+			return blue;
 		if (Is(name, "edn_lk_go_"))
 		{
 			EDN_Item end = EDN_Scenario.Find(Num(name, "edn_lk_go_"));
@@ -5345,6 +5401,15 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				EDN_Interact.SetStatus("MULTI on: clicks add / remove objects from the selection.");
 			else
 				EDN_Interact.SetStatus("MULTI off.");
+		}
+		else if (name == "edn_vw_all" || Is(name, "edn_vw_"))
+		{
+			if (name == "edn_vw_all")
+				EDN_View.ShowAll();
+			else
+				EDN_View.Toggle(Num(name, "edn_vw_"));
+			m_iLeftScroll = 0;
+			KeepList();
 		}
 		else if (name == "edn_lines")
 			EDN_Links.NextLines();

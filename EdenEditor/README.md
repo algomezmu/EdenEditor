@@ -92,6 +92,7 @@ The button at the top of the trigger window opens its second page:
 - With several spawn points switched on, the player chooses where to appear. Spawn points with the same name are one place. Who does not answer in 90 seconds appears on any of them.
 - **APPEARS AS**, in the window of the spawn point: mark configured soldiers. With one, everybody appears with his equipment. With several, each player chooses. With none, they get the character of the spawn point.
 - **AFTER DYING** (tab SYSTEMS): the player keeps the last equipment he took from a box, complete again. It goes before the equipment of the spawn point.
+- **DIFFICULTY** (tab SYSTEMS): EASY, NORMAL, HARD or EXPERT. It changes how well the AI soldiers aim and how fast they notice somebody they can see, allies too. Right-click a unit or a group to give it its own difficulty.
 
 ### Before you start, and NEW
 
@@ -111,6 +112,7 @@ The button at the top of the trigger window opens its second page:
 ## 6. Finding objects, and objects of other mods
 
 - The CREATE panel lists everything that can be placed: the objects of the game and those of **every other mod that is loaded**. Load the mods together with Eden Editor (in the game's mod list, or as dependencies of the project in Workbench). They are found automatically, whatever folders they use.
+- **Show only some kinds:** the buttons above the ENTITIES list (UNITS, VEHICLES, TRIGGERS, SYSTEMS...) leave only those kinds in the list and as dots in the view. Press more than one to combine them, SHOW ALL to see everything again. The models stay on the map, and everything can be clicked while you pick something for a trigger.
 - The search looks in every category and mod at once, also in file names. Several words narrow it down.
 - **MOD** shows only one mod. **FAVOUR.** and **RECENT** show your favourites and what you placed last. They are kept between sessions.
 - Point at an entry to see it in 3D below the list, with its name, mod and file. The mouse wheel over the picture zooms.
@@ -133,7 +135,7 @@ The button at the top of the trigger window opens its second page:
 
 - A gunner only fires at what he can see: end the route of an armoured vehicle where it has a clear view of the enemy. At night he notices enemies who do not shoot only from close by. For an assault use NEVER LEAVE, which drives on while the gunner fires; STAY INSIDE stops at the first contact.
 - Select a soldier or group to choose the **SEAT** and to override the vehicle: STAY INSIDE or GET OUT IN COMBAT.
-- **With a trigger:** open the trigger window and press PICK VEHICLES IN VIEW under **SOLDIERS GET OUT**. When it fires, the passengers of those vehicles get out, whatever their settings say. Driver and gunners stay.
+- **With a trigger:** open the trigger window and press PICK VEHICLES IN VIEW under **SOLDIERS GET OUT**. When it fires, the passengers of those vehicles get out, whatever their settings say. Driver and gunners stay. Change **WHO: THE PASSENGERS** to **EVERYBODY** and driver and gunners get out too: the vehicle stays there, and its crew forgets the route and fights on foot.
 - Soldiers who got out are a group of their own from then on, and fight on foot. They do not follow the waypoints of the vehicle.
 
 ### Units that get in when a trigger fires

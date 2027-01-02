@@ -330,7 +330,7 @@ class EDN_Crew
 				continue;
 
 			array<IEntity> leaving = {};
-			bool combat = CollectTroops(vehicle, false, leaving);
+			bool combat = CollectTroops(vehicle, false, false, leaving);
 			if (combat && !leaving.IsEmpty())
 				Drop(vehicle, leaving);
 		}
@@ -338,8 +338,8 @@ class EDN_Crew
 
 	//------------------------------------------------------------------------------------------------
 	// Fills the soldiers of a vehicle who may get out; returns true when somebody inside is in combat.
-	// all = false: only those whose setting says "in combat".
-	protected static bool CollectTroops(EDN_Item vehicle, bool all, notnull array<IEntity> leaving)
+	// all = false: only those whose setting says "in combat". crew: driver and gunners too.
+	protected static bool CollectTroops(EDN_Item vehicle, bool all, bool crew, notnull array<IEntity> leaving)
 	{
 		bool combat = false;
 		array<BaseCompartmentSlot> seats = {};
@@ -353,7 +353,11 @@ class EDN_Crew
 			if (InCombat(unit))
 				combat = true;
 			if (KindOf(seat) != SEAT_CARGO)
+			{
+				if (crew)
+					leaving.Insert(unit);
 				continue;
+			}
 
 			int own = UNIT_VEHICLE;
 			EDN_Item soldier = EDN_Scenario.FindUnit(unit);
@@ -366,14 +370,15 @@ class EDN_Crew
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// A trigger orders it: every soldier gets out, whatever the settings say. Returns how many.
-	static int DropTroops(EDN_Item vehicle)
+	// A trigger orders it: every soldier gets out, whatever the settings say. With crew the driver and the gunners do
+	// too, and the vehicle stays there. Returns how many.
+	static int DropTroops(EDN_Item vehicle, bool crew)
 	{
 		if (!vehicle || !vehicle.m_Entity || vehicle.m_iCat != EDN_ECat.VEHICLE || s_aStopped.Find(vehicle.m_Entity) >= 0)
 			return 0;
 
 		array<IEntity> leaving = {};
-		CollectTroops(vehicle, true, leaving);
+		CollectTroops(vehicle, true, crew, leaving);
 		if (!leaving.IsEmpty())
 			Drop(vehicle, leaving);
 		return leaving.Count();
@@ -382,7 +387,7 @@ class EDN_Crew
 	//------------------------------------------------------------------------------------------------
 	protected static void Drop(EDN_Item vehicle, notnull array<IEntity> leaving)
 	{
-		Print(string.Format("[EDEN] %1 soldiers get out of vehicle %2, the crew stays", leaving.Count(), vehicle.m_iId), LogLevel.NORMAL);
+		Print(string.Format("[EDEN] %1 soldiers get out of vehicle %2", leaving.Count(), vehicle.m_iId), LogLevel.NORMAL);
 		s_aStopped.Insert(vehicle.m_Entity);
 		Brake(vehicle.m_Entity, true);
 		GetGame().GetCallqueue().CallLater(DropWhenStopped, 200, false, vehicle.m_Entity, leaving, 0);
@@ -478,6 +483,8 @@ class EDN_Crew
 				continue;
 
 			s_aDropped.Insert(unit);
+			// The driver was switched off to stop the vehicle.
+			EDN_Scenario.SetAI(unit, true);
 			GetGame().GetCallqueue().CallLater(StepOut, delay, false, unit, vehicle, false);
 			GetGame().GetCallqueue().CallLater(StepOut, delay + 5000, false, unit, vehicle, true);
 			delay += 350;
@@ -534,7 +541,13 @@ class EDN_Crew
 				continue;
 
 			AIAgent crewAgent = AgentOf(member);
-			if (crewAgent && crewAgent.GetParentGroup())
+			if (!crewAgent || !crewAgent.GetParentGroup())
+				continue;
+
+			// The whole crew leaves: it keeps its group, but not the route of the vehicle.
+			if (AllLeave(crewAgent.GetParentGroup(), leaving))
+				ForgetRoute(crewAgent.GetParentGroup());
+			else
 				crewGroups.Insert(crewAgent.GetParentGroup());
 		}
 
@@ -563,6 +576,31 @@ class EDN_Crew
 			if (old)
 				old.RemoveAgent(agent);
 			fresh.AddAgentFromControlledEntity(unit);
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static bool AllLeave(AIGroup group, notnull array<IEntity> leaving)
+	{
+		array<AIAgent> agents = {};
+		group.GetAgents(agents);
+		foreach (AIAgent agent : agents)
+		{
+			IEntity unit = agent.GetControlledEntity();
+			if (unit && IsAlive(unit) && !leaving.Contains(unit))
+				return false;
+		}
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static void ForgetRoute(AIGroup group)
+	{
+		array<AIWaypoint> route = {};
+		group.GetWaypoints(route);
+		foreach (AIWaypoint waypoint : route)
+		{
+			group.RemoveWaypoint(waypoint);
 		}
 	}
 

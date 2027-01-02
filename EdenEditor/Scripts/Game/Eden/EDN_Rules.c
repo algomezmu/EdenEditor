@@ -1,5 +1,5 @@
 // Settings of the whole mission that are not an object. Like the hour they are one more line of the scenario
-// ("RULES;keep equipment"), which is only written when something is not as usual.
+// ("RULES;keep equipment;difficulty"), which is only written when something is not as usual.
 //
 // A saved or copied mission also says which map it was made for ("MAP;name"). That line is only in the text.
 
@@ -10,18 +10,27 @@ class EDN_Rules
 	protected static const string MAP = "MAP";
 
 	static bool s_bKeepKit = true;		// who took equipment from a box has it again after he died
+	static int s_iSkill = 2;			// difficulty of the mission, see EDN_Skill
 
 	//------------------------------------------------------------------------------------------------
 	static void Clear()
 	{
 		s_bKeepKit = true;
+		s_iSkill = EDN_Skill.NORMAL;
 	}
 
 	//------------------------------------------------------------------------------------------------
 	static void Save(notnull array<string> lines)
 	{
-		if (!s_bKeepKit)
-			lines.Insert(HEAD + ";0");
+		if (s_bKeepKit && s_iSkill == EDN_Skill.NORMAL)
+			return;
+
+		string line = HEAD + ";0";
+		if (s_bKeepKit)
+			line = HEAD + ";1";
+		if (s_iSkill != EDN_Skill.NORMAL)
+			line += ";" + s_iSkill;
+		lines.Insert(line);
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -32,7 +41,12 @@ class EDN_Rules
 			return false;
 
 		if (parts[0] == HEAD && parts.Count() > 1)
+		{
 			s_bKeepKit = parts[1] != "0";
+			s_iSkill = EDN_Skill.NORMAL;
+			if (parts.Count() > 2)
+				s_iSkill = Math.ClampInt(parts[2].ToInt(), EDN_Skill.EASY, EDN_Skill.EXPERT);
+		}
 		return true;
 	}
 

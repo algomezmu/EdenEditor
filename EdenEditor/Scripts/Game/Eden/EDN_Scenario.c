@@ -46,6 +46,8 @@ class EDN_Item
 	bool m_bLocked;		// vehicles: players cannot get in
 	int m_iCrew;		// vehicles: when the AI crew may leave, see EDN_Crew (0 stays inside)
 	int m_iSeat;		// units in a vehicle: wanted seat, see EDN_Crew (0 automatic)
+	int m_iSkill;				// units, groups: how good they are, 0 = like the mission (see EDN_Skill)
+	bool m_bDropAll;			// triggers: driver and gunners get out of them too
 	ref array<int> m_aDrop = {};	// triggers: ids of the vehicles whose soldiers get out
 	ref array<int> m_aBoard = {};	// triggers: ids of the units / groups that get into a vehicle
 	int m_iBoardVehicle;	// triggers: and the vehicle
@@ -1670,6 +1672,8 @@ class EDN_Scenario
 			copy.m_aOffer.Copy(item.m_aOffer);
 			copy.m_iOfferUse = item.m_iOfferUse;
 			copy.m_bOff = item.m_bOff;
+			copy.m_bDropAll = item.m_bDropAll;
+			copy.m_iSkill = item.m_iSkill;
 			copy.m_iHour = item.m_iHour;
 			copy.m_iMinutes = item.m_iMinutes;
 			copy.m_iClock = item.m_iClock;
@@ -2759,6 +2763,7 @@ class EDN_Scenario
 		EDN_Live.s_iRun++;
 		EDN_Triggers.OnPlay();
 		EDN_Crew.OnPlay();
+		EDN_Skill.OnPlay();
 		EDN_Orders.OnPlay();
 		BuildAIGroups();
 		foreach (EDN_Item item : s_aItems)
@@ -3385,6 +3390,12 @@ class EDN_Scenario
 		note.Replace(";", ",");
 		string switches = string.Format(";%1;%2;%3;%4;%5;%6;%7;%8", off, EDN_Soldiers.JoinIds(item.m_aOn), EDN_Soldiers.JoinIds(item.m_aOff), EDN_Soldiers.JoinIds(item.m_aDone), item.m_iHour, item.m_iMinutes, item.m_iClock, item.m_iLeft);
 		switches += ";" + note;
+		if (item.m_bDropAll)
+			switches += ";1";
+		else if (item.m_iSkill != 0)
+			switches += ";0";
+		if (item.m_iSkill != 0)
+			switches += ";" + item.m_iSkill;
 		string last = string.Format(";%1;%2;%3;%4;%5", item.m_iBoardVehicle, board, item.m_iClass, offer, item.m_iOfferUse);
 
 		return string.Format("%1;%2;%3;%4;%5;%6;%7;%8;%9", dead, locked, item.m_iType, watch, all, item.m_fDelay, text, fx, item.m_iFx) + ";" + item.m_iCount.ToString() + ";" + hide + ";" + loot + ";" + item.m_iCrew.ToString() + ";" + item.m_iSeat.ToString() + ";" + drop + last + switches;
@@ -3862,6 +3873,9 @@ class EDN_Scenario
 				item.m_iLeft = Math.ClampInt(parts[49].ToInt(), 0, 99);
 				if (parts.Count() > 50)
 					item.m_sNote = parts[50];
+				item.m_bDropAll = parts.Count() > 51 && parts[51].ToInt() != 0;
+				if (parts.Count() > 52)
+					item.m_iSkill = Math.ClampInt(parts[52].ToInt(), 0, EDN_Skill.EXPERT);
 			}
 			return true;
 		}
@@ -4250,6 +4264,8 @@ class EDN_Scenario
 		item.m_iClass = wanted.m_iClass;
 		item.m_iOfferUse = wanted.m_iOfferUse;
 		item.m_bOff = wanted.m_bOff;
+		item.m_bDropAll = wanted.m_bDropAll;
+		item.m_iSkill = wanted.m_iSkill;
 		item.m_iHour = wanted.m_iHour;
 		item.m_iMinutes = wanted.m_iMinutes;
 		item.m_iClock = wanted.m_iClock;

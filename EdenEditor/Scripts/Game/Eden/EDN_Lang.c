@@ -373,6 +373,7 @@ class EDN_Lang
 		Add("everybody out", "QUE BAJEN TODOS");
 		Add("get out now", "BAJAR AHORA");
 		Add("go to (f)", "IR ALLÍ (F)");
+		Add("difficulty", "DIFICULTAD");
 		Add("soldiers get out", "BAJAN LOS SOLDADOS");
 		Add("pick vehicles in view", "ELEGIR VEHÍCULOS EN VISTA");
 		Add("people inside", "personas dentro");
@@ -416,7 +417,7 @@ class EDN_Lang
 		Add("in combat the soldiers get out; driver and gunners never do, and the driver keeps following his waypoints.", "En combate bajan los soldados; conductor y artilleros nunca, y el conductor sigue sus waypoints.");
 		Add("they stay inside in combat and stop to fight; they leave a vehicle that burns or cannot move.", "En combate siguen dentro y paran a luchar; solo salen si el vehículo arde o no puede moverse.");
 		Add("in combat this soldier gets out when he is a passenger; a driver or gunner stays.", "En combate este soldado baja si es pasajero; el conductor o artillero se queda.");
-		Add("click vehicles: their soldiers get out when the trigger fires, driver and gunners stay. click empty ground (or right-click) when done.", "Haz clic en vehículos: sus soldados bajan al dispararse, conductor y artilleros se quedan. Clic en suelo vacío (o clic derecho) al terminar.");
+		Add("click vehicles: their soldiers get out when the trigger fires. click empty ground (or right-click) when done.", "Haz clic en vehículos: sus soldados bajan al dispararse. Clic en suelo vacío (o clic derecho) al terminar.");
 		Add("will get out when the trigger fires", "bajarán cuando se dispare");
 		Add("the soldiers of", "Los soldados de");
 		Add("pick a vehicle.", "Elige un vehículo.");

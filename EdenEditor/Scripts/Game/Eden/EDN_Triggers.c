@@ -319,7 +319,7 @@ class EDN_Triggers
 
 		foreach (int dropId : trigger.m_aDrop)
 		{
-			EDN_Crew.DropTroops(EDN_Scenario.Find(dropId));
+			EDN_Crew.DropTroops(EDN_Scenario.Find(dropId), trigger.m_bDropAll);
 		}
 
 		EDN_Boarding.Order(trigger);
@@ -351,6 +351,7 @@ class EDN_Triggers
 		s_fAccum = 0;
 		EDN_Scenario.HideLate();
 		EDN_Crew.Update(INTERVAL);
+		EDN_Skill.Update(INTERVAL);
 		EDN_Boarding.Update(INTERVAL);
 		EDN_Orders.Update(INTERVAL);
 		for (int i = 0; i < EDN_Scenario.Count(); i++)
