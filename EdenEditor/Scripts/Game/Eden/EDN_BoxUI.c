@@ -33,7 +33,7 @@ class EDN_BoxUI : EDN_EdenUI
 	//------------------------------------------------------------------------------------------------
 	static bool TakesKeys()
 	{
-		return s_Box || (s_iClosedTick > 0 && System.GetTickCount() - s_iClosedTick < 400);
+		return s_Box || EDN_SpawnUI.IsOpenList() || (s_iClosedTick > 0 && System.GetTickCount() - s_iClosedTick < 400);
 	}
 
 	//------------------------------------------------------------------------------------------------

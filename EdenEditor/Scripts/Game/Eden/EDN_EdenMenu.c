@@ -30,6 +30,12 @@ modded class WidgetLibraryMenuUI
 			return;
 		}
 
+		if (EDN_SpawnUI.IsWanted())
+		{
+			EDN_SpawnUI.OpenIn(root);
+			return;
+		}
+
 		Print("[EDEN] menu host opened", LogLevel.NORMAL);
 		EDN_EdenUI.Open(root);
 	}
@@ -39,6 +45,11 @@ modded class WidgetLibraryMenuUI
 		if (m_bEdnHost && EDN_BoxUI.IsOpenBox())
 		{
 			EDN_BoxUI.CloseBox();
+			EDN_EdenMenu.SetHosting(false);
+		}
+		else if (m_bEdnHost && EDN_SpawnUI.IsOpenList())
+		{
+			EDN_SpawnUI.CloseList();
 			EDN_EdenMenu.SetHosting(false);
 		}
 		else if (m_bEdnHost)
@@ -57,6 +68,9 @@ modded class WidgetLibraryMenuUI
 			EDN_EdenMenu.Hide();
 			return;
 		}
+
+		if (m_bEdnHost && EDN_Interact.CancelDrag())
+			return;
 
 		if (m_bEdnHost)
 		{

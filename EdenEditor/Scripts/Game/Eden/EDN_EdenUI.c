@@ -83,6 +83,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	// SOLDIERS window
 	protected bool m_bSoldiers;
 	protected bool m_bLeave;		// "leave the game?" is open
+	protected bool m_bNew;			// "remove the whole mission?" is open
+	protected bool m_bCheck;		// the list of problems before START is open
+	protected bool m_bWinMore;		// second page of the window of a trigger
+	protected SCR_EditBoxComponent m_wWinNote;
+	protected string m_sWinNoteShown;
 	protected bool m_bTeam;			// the window with the editors is open
 	protected int m_iTeamPlayers;
 	protected int m_iDownTick;		// a mouse button is down since then
@@ -171,7 +176,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (!s_Instance)
 			return false;
 
-		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave || s_Instance.m_bTeam)
+		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave || s_Instance.m_bCheck || s_Instance.m_bNew || s_Instance.m_bTeam)
 			return true;
 
 		return s_Instance.IsTyping();
@@ -278,10 +283,27 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (!s_Instance || !s_Instance.m_wRoot)
 			return false;
 
-		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave || s_Instance.m_bTeam)
+		if (s_Instance.m_bDialog || s_Instance.m_iWin > 0 || s_Instance.m_bSoldiers || s_Instance.m_bLeave || s_Instance.m_bCheck || s_Instance.m_bNew || s_Instance.m_bTeam)
 			return true;
 
 		return s_Instance.WhichPanel() != 0;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The cursor is over something that is not the map. Without the editor on screen there is no panel.
+	static bool CoversMouse()
+	{
+		if (!s_Instance || !s_Instance.m_wRoot)
+			return false;
+
+		if (s_Instance.WhichPanel() != 0)
+			return true;
+
+		int mx;
+		int my;
+		WidgetManager.GetMousePos(mx, my);
+		float uy = GetGame().GetWorkspace().DPIUnscale(my);
+		return uy < TOP_H || uy > s_Instance.m_fH - BOTTOM_H;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -313,7 +335,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (wheel > 0)
 			step = -3;
 
-		if (m_iWin > 0 || m_bLeave || m_bTeam)
+		if (m_iWin > 0 || m_bLeave || m_bCheck || m_bNew || m_bTeam)
 			return;
 
 		if (m_bSoldiers)
@@ -386,6 +408,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		m_wLeftEdit = null;
 		m_wRightEdit = null;
 		m_wWinEdit = null;
+		m_wWinNote = null;
 
 		if (m_wRoot)
 			m_wRoot.RemoveFromHierarchy();
@@ -436,6 +459,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			BuildSoldiers();
 		if (m_bLeave)
 			BuildLeave();
+		if (m_bCheck)
+			BuildCheck();
+		if (m_bNew)
+			BuildNew();
 		if (m_bTeam)
 			BuildTeam();
 		BuildLeft();
@@ -512,6 +539,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		}
 		else if (primary.m_iCat == EDN_ECat.SYSTEM)
 		{
+			names.Insert("edn_cm_edit");
+			labels.Insert("EDIT...");
 			names.Insert("edn_cm_faction");
 			labels.Insert("FACTION: " + EDN_Scenario.SideName(primary.m_iSide));
 			names.Insert("edn_cm_loadout");
@@ -1146,6 +1175,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		MakeButton(m_wRoot, "edn_getout", "GET OUT", 8, y, bw, 26, 13);
 		if (primary && EDN_Scenario.IsDataOnly(primary))
 			MakeButton(m_wRoot, "edn_edit", "EDIT...", 8 + (bw + 4), y, bw * 2 + 4, 26, 13);
+		else if (primary && primary.m_iCat == EDN_ECat.SYSTEM)
+			MakeButton(m_wRoot, "edn_edit", "EDIT...", 8 + (bw + 4), y, bw * 2 + 4, 26, 13);
 		else if (primary && primary.m_iCat == EDN_ECat.OBJECT)
 			MakeButton(m_wRoot, "edn_edit", "EQUIPMENT...", 8 + (bw + 4), y, bw * 2 + 4, 26, 13);
 		y += 30;
@@ -1223,6 +1254,12 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			text = text + "  (mod not loaded)";
 		if (item.m_iCat == EDN_ECat.MARKER)
 			text = text + "  \"" + EDN_Markers.Caption(item) + "\"";
+		if (item.m_iCat == EDN_ECat.SYSTEM && !item.m_sText.IsEmpty())
+			text = text + "  \"" + item.m_sText + "\"";
+		if (item.m_bOff && EDN_Lang.IsSpanish())
+			text = text + "  (apagado al empezar)";
+		else if (item.m_bOff)
+			text = text + "  (off at the start)";
 		if (item.m_iCat == EDN_ECat.WAYPOINT)
 		{
 			if (item.m_iLink != 0)
@@ -1764,16 +1801,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	// Text in the two languages. Short words like DAY do not go through the table: they would change other texts too.
 	protected static string Say(string english, string spanish)
 	{
-		if (EDN_Lang.IsSpanish())
-			return EDN_Lang.RAW + spanish;
-		return EDN_Lang.RAW + english;
+		return EDN_Lang.Say(english, spanish);
 	}
 
 	//------------------------------------------------------------------------------------------------
 	// SYSTEMS tab: the hour of the mission. Returns where the list begins.
 	protected float BuildSky(float x, float y, float w)
 	{
-		MakeBlock(m_wRoot, x, y, w, 116, new Color(0.17, 0.20, 0.25, 0.98));
+		MakeBlock(m_wRoot, x, y, w, 172, new Color(0.17, 0.20, 0.25, 0.98));
 		string hour = Say("AS THE MAP", "LA DEL MAPA");
 		if (EDN_Sky.IsSet())
 			hour = EDN_Lang.RAW + EDN_Sky.Text();
@@ -1798,12 +1833,28 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (EDN_Sky.Runs())
 			runs = Say("CLOCK RUNS: YES", "PASA EL TIEMPO: SÍ");
 		MakeButton(m_wRoot, "edn_skyr", runs, x + 4, y + 86, w - 8, 25, 12);
-		return y + 120;
+		MakeButton(m_wRoot, "edn_skyv", Say("SPEED OF TIME", "VELOCIDAD DEL TIEMPO") + string.Format(": x%1", EDN_Sky.Speed()), x + 4, y + 114, w - 8, 25, 12);
+		string keep = Say("AFTER DYING: EQUIPMENT OF THE SPAWN POINT", "AL MORIR: EQUIPO DEL PUNTO DE APARICIÓN");
+		if (EDN_Rules.s_bKeepKit)
+			keep = Say("AFTER DYING: LAST EQUIPMENT FROM A BOX", "AL MORIR: ÚLTIMO EQUIPO DE UNA CAJA");
+		MakeButton(m_wRoot, "edn_skyk", keep, x + 4, y + 142, w - 8, 25, 11);
+		return y + 176;
 	}
 
 	//------------------------------------------------------------------------------------------------
 	protected bool OnSkyClick(string name)
 	{
+		if (name == "edn_skyk")
+		{
+			EDN_Rules.s_bKeepKit = !EDN_Rules.s_bKeepKit;
+			if (EDN_Rules.s_bKeepKit)
+				EDN_Interact.SetStatus(Say("Who took equipment from a box appears with it again, complete.", "Quien cogió equipo de una caja reaparece con él, completo."));
+			else
+				EDN_Interact.SetStatus(Say("Everybody appears again with the equipment of the spawn point.", "Todos reaparecen con el equipo del punto de aparición."));
+			EDN_Interact.MarkDirty();
+			return true;
+		}
+
 		if (Is(name, "edn_sky_"))
 		{
 			int part = Num(name, "edn_sky_");
@@ -1822,6 +1873,12 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		{
 			array<int> minutes = {-60, -15, 15, 60};
 			EDN_Sky.Move(minutes[Num(name, "edn_skym_")]);
+		}
+		else if (name == "edn_skyv")
+		{
+			if (!EDN_Sky.IsSet())
+				EDN_Sky.Move(0);
+			EDN_Sky.SetSpeed(EDN_Sky.NextSpeed(EDN_Sky.Speed()));
 		}
 		else
 		{
@@ -2029,6 +2086,125 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return 0;
 		float size = Math.Max(24, h * visible / total);
 		return Math.ClampInt(Math.Round((y - size * 0.5) / Math.Max(1, h - size) * (total - visible)), 0, total - visible);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The configured soldiers a spawn point offers.
+	protected static string OfferText(EDN_Item item)
+	{
+		if (item.m_aOffer.IsEmpty())
+			return Say("THE CHARACTER OF THE SPAWN POINT", "EL PERSONAJE DEL PUNTO");
+
+		string text = EDN_Lang.RAW;
+		foreach (int i, int id : item.m_aOffer)
+		{
+			EDN_Soldier soldier = EDN_Soldiers.Find(id);
+			if (!soldier || i > 2)
+				continue;
+			if (i > 0)
+				text += ", ";
+			text += soldier.m_sName;
+		}
+		if (item.m_aOffer.Count() > 3)
+			text += string.Format(" (+%1)", item.m_aOffer.Count() - 3);
+		return text;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// NEW removes the whole mission: it asks first.
+	protected void BuildNew()
+	{
+		Widget host = MakeWindowHost("edn_nw_block", 0.45);
+		float dw = 560;
+		float dh = 190;
+		float dx = (m_fW - dw) * 0.5;
+		float dy = (m_fH - dh) * 0.5;
+		Color white = new Color(1, 1, 1, 1);
+		MakeBlock(host, dx, dy, dw, dh, new Color(0.14, 0.14, 0.14, 1));
+		MakeBlock(host, dx, dy, dw, 36, new Color(0.20, 0.20, 0.20, 1));
+		MakeText(host, Say("REMOVE THE WHOLE MISSION?", "¿BORRAR LA MISIÓN ENTERA?"), dx + 16, dy, dw - 32, 36, 18, false, white);
+		MakeText(host, Say("Objects on the map: ", "Objetos en el mapa: ") + EDN_Scenario.Count().ToString(), dx + 16, dy + 52, dw - 32, 24, 15, false, white);
+		MakeText(host, Say("What is not saved is lost, for all the editors.", "Lo que no esté guardado se pierde, para todos los editores."), dx + 16, dy + 80, dw - 32, 24, 15, false, new Color(1, 0.75, 0.3, 1));
+		MakeButton(host, "edn_nw_save", "SAVE FIRST", dx + 16, dy + dh - 52, 168, 36, 15);
+		MakeButton(host, "edn_nw_yes", Say("REMOVE IT", "BORRARLA"), dx + 196, dy + dh - 52, 168, 36, 15);
+		MakeButton(host, "edn_nw_no", Say("CANCEL", "CANCELAR"), dx + 376, dy + dh - 52, 168, 36, 15);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected bool OnNewClick(string name)
+	{
+		if (name == "edn_nw_block")
+			return true;
+
+		m_bNew = false;
+		if (name == "edn_nw_save")
+		{
+			OpenDialog();
+		}
+		else if (name == "edn_nw_yes")
+		{
+			EDN_Scenario.Clear();
+			EDN_Interact.SetStatus("New scenario.");
+		}
+		EDN_Interact.MarkDirty();
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// What does not fit together in the mission. It can be started all the same.
+	protected void BuildCheck()
+	{
+		int count = EDN_Check.s_aIds.Count();
+		int rows = Math.Min(count, 12);
+		Widget host = MakeWindowHost("edn_ck_block", 0.45);
+		float dw = 860;
+		float dh = 136 + rows * 32;
+		float dx = (m_fW - dw) * 0.5;
+		float dy = (m_fH - dh) * 0.5;
+		Color white = new Color(1, 1, 1, 1);
+		MakeBlock(host, dx, dy, dw, dh, new Color(0.14, 0.14, 0.14, 1));
+		MakeBlock(host, dx, dy, dw, 36, new Color(0.20, 0.20, 0.20, 1));
+		MakeText(host, Say("BEFORE YOU START", "ANTES DE EMPEZAR"), dx + 16, dy, dw - 32, 36, 18, false, white);
+		MakeText(host, Say("This will probably not work as you want. Click one to go there.", "Esto seguramente no funcionará como quieres. Pulsa uno para ir allí."), dx + 16, dy + 42, dw - 32, 24, 14, false, new Color(1, 0.75, 0.3, 1));
+		for (int i = 0; i < rows; i++)
+		{
+			MakeButton(host, "edn_ck_go_" + EDN_Check.s_aIds[i], EDN_Check.s_aTexts[i], dx + 16, dy + 72 + i * 32, dw - 32, 29, 14, true);
+		}
+		if (count > rows)
+			MakeText(host, EDN_Lang.RAW + string.Format("+%1", count - rows), dx + dw - 100, dy + dh - 46, 84, 30, 14, true, white);
+		MakeButton(host, "edn_ck_start", Say("START ANYWAY", "EMPEZAR IGUALMENTE"), dx + 16, dy + dh - 50, 240, 36, 15);
+		MakeButton(host, "edn_ck_back", Say("BACK TO THE EDITOR", "VOLVER AL EDITOR"), dx + 266, dy + dh - 50, 240, 36, 15);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected bool OnCheckClick(string name)
+	{
+		if (name == "edn_ck_block")
+			return true;
+
+		m_bCheck = false;
+		EDN_Interact.MarkDirty();
+		if (name == "edn_ck_start")
+		{
+			EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
+			if (mode && !EDN_Scenario.IsPlaying())
+			{
+				string result = mode.StartSession();
+				if (!result.IsEmpty())
+					EDN_Interact.SetStatus(result);
+			}
+		}
+		else if (Is(name, "edn_ck_go_"))
+		{
+			int id = Num(name, "edn_ck_go_");
+			if (EDN_Scenario.Find(id))
+			{
+				EDN_Scenario.SelectOnly(id);
+				EDN_Interact.FocusSelection();
+				ShowInList();
+			}
+		}
+		return true;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2347,6 +2523,36 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected static string OtherMapText(string other)
+	{
+		return Say("This mission was made for ", "Esta misión es del mapa ") + string.Format("%1 (%2: %3). ", other, NowText(), EDN_Rules.MapName()) + AgainText();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static string NowText()
+	{
+		if (EDN_Lang.IsSpanish())
+			return "ahora estás en";
+		return "you are in";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static string AgainText()
+	{
+		if (EDN_Lang.IsSpanish())
+			return "Pulsa otra vez para cargarla igualmente.";
+		return "Press again to load it all the same.";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static string PastedMap()
+	{
+		array<string> lines = {};
+		System.ImportFromClipboard().Split("\n", lines, true);
+		return EDN_Rules.OtherMap(lines);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected bool OnDialogClick(string name)
 	{
 		if (m_wDlgEdit)
@@ -2420,15 +2626,26 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			{
 				m_sDlgMsg = "Stop the test first (it is running).";
 			}
-			else if (EDN_Team.PeerCount() > 0 && m_sDlgConfirm != "load:" + target)
+			else if (EDN_Team.PeerCount() > 0 && m_sDlgConfirm != "load:" + target && m_sDlgConfirm != "map:" + target)
 			{
 				m_sDlgConfirm = "load:" + target;
 				m_sDlgMsg = "Somebody else is editing too: press LOAD again to change the mission for everybody.";
 			}
 			else
 			{
-				EDN_Interact.SetStatus(EDN_Scenario.LoadNamed(target));
-				m_bDialog = false;
+				array<string> saved = {};
+				EDN_Scenario.ReadFileLines(EDN_Scenario.NamePath(target), saved);
+				string savedMap = EDN_Rules.OtherMap(saved);
+				if (!savedMap.IsEmpty() && m_sDlgConfirm != "map:" + target)
+				{
+					m_sDlgConfirm = "map:" + target;
+					m_sDlgMsg = OtherMapText(savedMap);
+				}
+				else
+				{
+					EDN_Interact.SetStatus(EDN_Scenario.LoadNamed(target));
+					m_bDialog = false;
+				}
 			}
 		}
 		else if (name == "edn_dlg_copy")
@@ -2443,7 +2660,12 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			{
 				m_sDlgMsg = "Stop the mission first (it is running).";
 			}
-			else if (EDN_Scenario.Count() > 0 && m_sDlgConfirm != name)
+			else if (!sample && !PastedMap().IsEmpty() && m_sDlgConfirm != "map:" + name)
+			{
+				m_sDlgConfirm = "map:" + name;
+				m_sDlgMsg = OtherMapText(PastedMap());
+			}
+			else if (EDN_Scenario.Count() > 0 && m_sDlgConfirm != name && m_sDlgConfirm != "map:" + name)
 			{
 				// UNDO brings it back, but it may never have been saved.
 				m_sDlgConfirm = name;
@@ -2504,10 +2726,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	protected void OpenWindow(int id)
 	{
 		EDN_Item item = EDN_Scenario.Find(id);
-		if (!item || (!EDN_Scenario.IsDataOnly(item) && item.m_iCat != EDN_ECat.OBJECT))
+		if (!item || (!EDN_Scenario.IsDataOnly(item) && item.m_iCat != EDN_ECat.OBJECT && item.m_iCat != EDN_ECat.SYSTEM))
 			return;
 
 		m_iWin = id;
+		m_bWinMore = false;
 		m_bWinFocus = item.m_iCat == EDN_ECat.MARKER;
 		m_bDialog = false;
 		EDN_Interact.s_bMenu = false;
@@ -2529,6 +2752,16 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		{
 			m_sEquipSearch = typed;
 			return;
+		}
+
+		if (m_wWinNote)
+		{
+			string note = m_wWinNote.GetValue();
+			if (note != m_sWinNoteShown)
+			{
+				note.Replace(";", ",");
+				item.m_sNote = note;
+			}
 		}
 
 		// Only what was typed here: another editor may have changed the text in the meantime.
@@ -2594,7 +2827,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 
 			if (shown > 0)
 				result = result + ", ";
-			result = result + string.Format("%1 %2", item.m_iId, item.m_sLabel);
+			result = result + string.Format("%1 %2", item.m_iId, EDN_Scenario.TitleOf(item));
 			shown++;
 		}
 
@@ -2650,6 +2883,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				dh = 676;
 			if (item.m_iEffect == EDN_Triggers.EFFECT_RELEASE)
 				dh += 38;
+			if (m_bWinMore)
+				dh = 500;
 			title = string.Format("TRIGGER %1", item.m_iId);
 		}
 		else if (item.m_iCat == EDN_ECat.EFFECT)
@@ -2659,8 +2894,13 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		}
 		else if (item.m_iCat == EDN_ECat.MARKER)
 		{
-			dh = 230;
+			dh = 300;
 			title = string.Format("MAP MARKER %1", item.m_iId);
+		}
+		else if (item.m_iCat == EDN_ECat.SYSTEM)
+		{
+			dh = 318;
+			title = Say("SPAWN POINT ", "PUNTO DE APARICIÓN ") + item.m_iId.ToString();
 		}
 		else if (item.m_iCat == EDN_ECat.OBJECT)
 		{
@@ -2684,6 +2924,36 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		Color hint = new Color(0.6, 0.6, 0.6, 1);
 
 		if (item.m_iCat == EDN_ECat.TRIGGER)
+		{
+			string pageText = Say("MAP, SPAWN POINTS, HOUR >", "MAPA, APARICIÓN, HORA >");
+			if (m_bWinMore)
+				pageText = Say("< CONDITION AND EFFECTS", "< CONDICIÓN Y EFECTOS");
+			MakeButton(host, "edn_win_page", pageText, dx + dw - 376, dy + 4, 252, 28, 13);
+		}
+
+		if (item.m_iCat == EDN_ECat.TRIGGER && m_bWinMore)
+		{
+			BuildTriggerMore(host, item, lx, cx, cw, y, dw - 32);
+		}
+		else if (item.m_iCat == EDN_ECat.SYSTEM)
+		{
+			MakeText(host, Say("NAME", "NOMBRE"), lx, y, 170, 30, 14, false, dim);
+			m_wWinEdit = MakeEdit(host, cx, y, cw, 30, item.m_sText, false, "edn_ed_win");
+			m_sWinTextShown = item.m_sText;
+			y += 38;
+			BuildAtStart(host, item, lx, cx, cw, y);
+			y += 38;
+			MakeText(host, Say("FACTION", "BANDO"), lx, y, 170, 30, 14, false, dim);
+			MakeButton(host, "edn_win_side", EDN_Scenario.SideName(item.m_iSide), cx, y, cw, 30, 13);
+			y += 38;
+			MakeText(host, Say("APPEARS AS", "APARECE COMO"), lx, y, 170, 30, 14, false, dim);
+			MakeButton(host, "edn_win_offer", OfferText(item), cx, y, cw, 30, 13);
+			y += 32;
+			MakeText(host, Say("One soldier: everybody gets his equipment. Several: each player chooses.", "Un soldado: todos salen con su equipo. Varios: cada jugador elige."), cx, y, cw, 22, 12, false, hint);
+			y += 30;
+			MakeNote(host, Say("With several spawn points switched on, the player chooses by this name. Triggers switch them on and off.", "Con varios puntos activos, el jugador elige por este nombre. Los disparadores los activan y desactivan."), lx, y, dw - 32, 40, 12, false, hint);
+		}
+		else if (item.m_iCat == EDN_ECat.TRIGGER)
 		{
 			MakeText(host, "TYPE", lx, y, 170, 30, 14, false, dim);
 			MakeButton(host, "edn_win_type0", "AREA (units inside)", cx, y, cw * 0.5 - 2, 30, 13);
@@ -2719,6 +2989,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			string matchText = "ANY ONE of the list";
 			if (item.m_bAll)
 				matchText = "ALL of the list";
+			if (item.m_iType == 1 && item.m_iLeft > 0)
+				matchText = EDN_Lang.Say("LESS THAN ", "QUEDA MENOS DEL ") + item.m_iLeft.ToString() + "%" + LeftWord();
 			MakeText(host, "MATCH", lx, y, 170, 30, 14, false, dim);
 			MakeButton(host, "edn_win_all", matchText, cx, y, cw, 30, 13);
 			y += 38;
@@ -2892,8 +3164,181 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			m_sWinTextShown = item.m_sText;
 			m_bWinFocus = false;
 			y += 38;
+			MakeText(host, Say("DESCRIPTION", "DESCRIPCIÓN"), lx, y, 170, 30, 14, false, dim);
+			m_wWinNote = MakeEdit(host, cx, y, cw, 30, item.m_sNote, false, "edn_ed_winnote");
+			m_sWinNoteShown = item.m_sNote;
+			y += 38;
+			BuildAtStart(host, item, lx, cx, cw, y);
+			y += 42;
+			MakeText(host, Say("The description is read with the mouse over the marker.", "La descripción se lee con el ratón encima del marcador."), lx, y, dw - 32, 20, 12, false, hint);
+			y += 22;
 			MakeText(host, "The marker appears on the map (M) while the scenario runs. Empty text = kind name.", lx, y, dw - 32, 20, 12, false, hint);
 		}
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static string LeftWord()
+	{
+		if (EDN_Lang.IsSpanish())
+			return " DE LA LISTA";
+		return " OF THE LIST IS LEFT";
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Spawn points, markers and triggers: how the mission starts.
+	protected void BuildAtStart(Widget host, EDN_Item item, float lx, float cx, float cw, float y)
+	{
+		string text = Say("SWITCHED ON", "ACTIVO");
+		if (item.m_iCat == EDN_ECat.MARKER)
+			text = Say("ON THE MAP", "EN EL MAPA");
+		if (item.m_bOff)
+		{
+			text = Say("OFF UNTIL A TRIGGER SWITCHES IT ON", "APAGADO HASTA QUE LO ACTIVE UN DISPARADOR");
+			if (item.m_iCat == EDN_ECat.MARKER)
+				text = Say("HIDDEN UNTIL A TRIGGER SHOWS IT", "OCULTO HASTA QUE LO MUESTRE UN DISPARADOR");
+		}
+		MakeText(host, Say("AT THE START", "AL EMPEZAR"), lx, y, 170, 30, 14, false, new Color(0.8, 0.8, 0.8, 1));
+		MakeButton(host, "edn_win_off", text, cx, y, cw, 30, 13);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void BuildSwitchRow(Widget host, string title, int kind, notnull array<int> ids, float lx, float cx, float cw, float y)
+	{
+		MakeText(host, title, lx, y, 170, 30, 14, false, new Color(0.8, 0.8, 0.8, 1));
+		MakeButton(host, "edn_win_sw_" + kind, "PICK IN VIEW", cx, y, cw * 0.5 - 2, 30, 13);
+		MakeButton(host, "edn_win_swclr_" + kind, "CLEAR LIST", cx + cw * 0.5 + 2, y, cw * 0.5 - 2, 30, 13);
+		MakeText(host, NameList(ids), cx, y + 32, cw, 22, 12, false, new Color(0.6, 0.6, 0.6, 1));
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static string ClockText(int minutes)
+	{
+		int hours = minutes / 60;
+		int rest = minutes - hours * 60;
+		return hours.ToString(2) + ":" + rest.ToString(2);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Second page of a trigger: what it switches on and off, the hour and the speed of time.
+	protected void BuildTriggerMore(Widget host, EDN_Item item, float lx, float cx, float cw, float y, float w)
+	{
+		Color dim = new Color(0.8, 0.8, 0.8, 1);
+		Color hint = new Color(0.6, 0.6, 0.6, 1);
+		BuildAtStart(host, item, lx, cx, cw, y);
+		y += 40;
+		BuildSwitchRow(host, Say("SWITCHES ON / SHOWS", "ACTIVA / MUESTRA"), 6, item.m_aOn, lx, cx, cw, y);
+		y += 60;
+		BuildSwitchRow(host, Say("SWITCHES OFF / HIDES", "DESACTIVA / QUITA"), 7, item.m_aOff, lx, cx, cw, y);
+		y += 60;
+		BuildSwitchRow(host, Say("OBJECTIVE DONE", "OBJETIVO CUMPLIDO"), 8, item.m_aDone, lx, cx, cw, y);
+		y += 60;
+		MakeNote(host, Say("For spawn points, map markers and other triggers. A done objective stays on the map, grey and with a tick.", "Para puntos de aparición, marcadores del mapa y otros disparadores. Un objetivo cumplido queda en el mapa, gris y con una marca."), lx, y, w, 34, 12, false, hint);
+		y += 40;
+
+		string hour = Say("DOES NOT CHANGE", "NO CAMBIA");
+		if (item.m_iHour == 1)
+			hour = Say("IT IS ", "SON LAS ") + ClockText(item.m_iMinutes);
+		else if (item.m_iHour == 2)
+			hour = Say("LATER BY ", "AVANZA ") + ClockText(item.m_iMinutes) + " h";
+		MakeText(host, Say("HOUR", "HORA"), lx, y, 170, 30, 14, false, dim);
+		MakeButton(host, "edn_win_hour", hour, cx, y, cw, 30, 13);
+		y += 34;
+		if (item.m_iHour != 0)
+		{
+			array<string> steps = {"-1 h", "-15 min", "+15 min", "+1 h"};
+			float sw = (cw - 12) / 4;
+			foreach (int s, string step : steps)
+			{
+				MakeButton(host, "edn_win_hstep_" + s, EDN_Lang.RAW + step, cx + s * (sw + 4), y, sw, 28, 12);
+			}
+		}
+		y += 36;
+
+		string clock = Say("DOES NOT CHANGE", "NO CAMBIA");
+		if (item.m_iClock < 0)
+			clock = Say("TIME STOPS", "SE PARA EL TIEMPO");
+		else if (item.m_iClock > 0)
+			clock = EDN_Lang.RAW + string.Format("x%1", item.m_iClock);
+		MakeText(host, Say("SPEED OF TIME", "VELOCIDAD TIEMPO"), lx, y, 170, 30, 14, false, dim);
+		MakeButton(host, "edn_win_clock", clock, cx, y, cw, 30, 13);
+		y += 38;
+		MakeText(host, Say("STOP brings back the hour of the mission.", "STOP devuelve la hora de la partida."), lx, y, w, 20, 12, false, hint);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Clicks on the settings that came with the second page. False when it was none of them.
+	protected bool OnSwitchClick(string name, EDN_Item item)
+	{
+		if (name == "edn_win_page")
+		{
+			m_bWinMore = !m_bWinMore;
+		}
+		else if (name == "edn_win_off")
+		{
+			item.m_bOff = !item.m_bOff;
+		}
+		else if (name == "edn_win_side")
+		{
+			int side = item.m_iSide + 1;
+			if (side > 4)
+				side = 0;
+			EDN_Scenario.SetSpawnFaction(item, side);
+		}
+		else if (Is(name, "edn_win_sw_"))
+		{
+			EDN_Interact.s_iArmed = -1;
+			EDN_Interact.s_iLinkSource = item.m_iId;
+			EDN_Interact.s_iPickKind = Num(name, "edn_win_sw_");
+			m_iWin = 0;
+			if (EDN_Interact.s_iPickKind == 8)
+				EDN_Interact.SetStatus(Say("Click the map markers of the objectives that are done. Click empty ground (or right-click) when done.", "Pulsa los marcadores de los objetivos que quedan cumplidos. Pulsa en suelo vacío (o botón derecho) para terminar."));
+			else
+				EDN_Interact.SetStatus(Say("Click spawn points, map markers or triggers. Click empty ground (or right-click) when done.", "Pulsa puntos de aparición, marcadores o disparadores. Pulsa en suelo vacío (o botón derecho) para terminar."));
+		}
+		else if (Is(name, "edn_win_swclr_"))
+		{
+			int list = Num(name, "edn_win_swclr_");
+			if (list == 6)
+				item.m_aOn.Clear();
+			else if (list == 7)
+				item.m_aOff.Clear();
+			else
+				item.m_aDone.Clear();
+		}
+		else if (name == "edn_win_hour")
+		{
+			item.m_iHour++;
+			if (item.m_iHour == 1)
+				item.m_iMinutes = 360;
+			else if (item.m_iHour == 2)
+				item.m_iMinutes = 60;
+			else
+				item.m_iHour = 0;
+		}
+		else if (Is(name, "edn_win_hstep_"))
+		{
+			array<int> steps = {-60, -15, 15, 60};
+			int minutes = item.m_iMinutes + steps[Num(name, "edn_win_hstep_")];
+			if (minutes < 0)
+				minutes += 1440;
+			if (minutes >= 1440)
+				minutes -= 1440;
+			item.m_iMinutes = minutes;
+		}
+		else if (name == "edn_win_clock")
+		{
+			if (item.m_iClock == 0)
+				item.m_iClock = -1;
+			else if (item.m_iClock < 0)
+				item.m_iClock = 1;
+			else if (EDN_Sky.NextSpeed(item.m_iClock) == 1)
+				item.m_iClock = 0;
+			else
+				item.m_iClock = EDN_Sky.NextSpeed(item.m_iClock);
+		}
+		else
+			return false;
+		return true;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2907,6 +3352,12 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		if (!item)
 		{
 			m_iWin = 0;
+			EDN_Interact.MarkDirty();
+			return true;
+		}
+
+		if (OnSwitchClick(name, item))
+		{
 			EDN_Interact.MarkDirty();
 			return true;
 		}
@@ -2948,7 +3399,21 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		}
 		else if (name == "edn_win_all")
 		{
-			item.m_bAll = !item.m_bAll;
+			// Any one, all of them and, for things that get destroyed, less than a part of them is left.
+			array<int> parts = {50, 30, 20, 10};
+			int at = parts.Find(item.m_iLeft);
+			if (item.m_iType != 1 || (!item.m_bAll && item.m_iLeft == 0))
+			{
+				item.m_bAll = !item.m_bAll;
+				item.m_iLeft = 0;
+			}
+			else if (at + 1 < parts.Count())
+			{
+				item.m_bAll = false;
+				item.m_iLeft = parts[at + 1];
+			}
+			else
+				item.m_iLeft = 0;
 		}
 		else if (name == "edn_win_once")
 		{
@@ -3330,7 +3795,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		float top = dy + 46;
 		MakeBlock(host, dx, dy + 36, dw, 44, new Color(0.17, 0.22, 0.17, 1));
 		string boxName = EDN_Words.Name(EDN_Palette.LabelOf(EDN_Palette.PathOf(BoxModel())));
-		MakeButton(host, "edn_so_kind_98", EDN_Lang.RAW + EDN_Lang.Tr("BOX:") + " " + boxName, dx + 16, dy + 43, 324, 30, 13, true);
+		bool spawn = box && box.m_iCat == EDN_ECat.SYSTEM;
+		if (spawn)
+			MakeText(host, Say("SPAWN POINT: ", "PUNTO DE APARICIÓN: ") + EDN_Scenario.TitleOf(box), dx + 16, dy + 43, 324, 30, 13, false, white);
+		else
+			MakeButton(host, "edn_so_kind_98", EDN_Lang.RAW + EDN_Lang.Tr("BOX:") + " " + boxName, dx + 16, dy + 43, 324, 30, 13, true);
 		if (!box)
 		{
 			MakeButton(host, "edn_so_boxput", "PLACE THIS BOX ON THE MAP", dx + 350, dy + 43, 266, 30, 13);
@@ -3341,8 +3810,12 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 		{
 			MakeButton(host, "edn_so_all", "OFFER ALL", dx + 350, dy + 43, 130, 30, 13);
 			MakeButton(host, "edn_so_none", "OFFER NONE", dx + 486, dy + 43, 130, 30, 13);
-			MakeButton(host, "edn_so_use1", "TAKE THE EQUIPMENT: " + YesNo(box.m_iOfferUse & EDN_Boxes.EQUIP), dx + 640, dy + 43, 240, 30, 13);
-			MakeButton(host, "edn_so_use2", "SOLDIER JOINS THE PLAYER: " + YesNo(box.m_iOfferUse & EDN_Boxes.RECRUIT), dx + 886, dy + 43, 250, 30, 13);
+			if (spawn)
+				MakeText(host, Say("The players appear with the equipment of the soldiers marked YES.", "Los jugadores aparecen con el equipo de los soldados marcados con SÍ."), dx + 640, dy + 43, dw - 656, 30, 13, false, dim);
+			else
+				MakeButton(host, "edn_so_use1", "TAKE THE EQUIPMENT: " + YesNo(box.m_iOfferUse & EDN_Boxes.EQUIP), dx + 640, dy + 43, 240, 30, 13);
+			if (!spawn)
+				MakeButton(host, "edn_so_use2", "SOLDIER JOINS THE PLAYER: " + YesNo(box.m_iOfferUse & EDN_Boxes.RECRUIT), dx + 886, dy + 43, 250, 30, 13);
 			top += 44;
 		}
 
@@ -3358,8 +3831,11 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			MakeText(host, string.Format("SOLDIERS (%1)", EDN_Soldiers.Count()), ax, top, 160, 24, 14, false, dim);
 		else
 			MakeSoldierTabs(host, ax, top);
+		string offered = "In the box";
+		if (spawn)
+			offered = Say("Offered", "Se ofrece");
 		if (box)
-			MakeText(host, "In the box", ax + 170, top, 80, 24, 12, true, dim);
+			MakeText(host, offered, ax + 170, top, 80, 24, 12, true, dim);
 		for (int i = 0; i < EDN_Soldiers.Count(); i++)
 		{
 			EDN_Soldier row = EDN_Soldiers.Get(i);
@@ -4291,7 +4767,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			int boxSide;
 			EDN_Palette.Get(Num(name, "edn_so_pick_"), boxLabel, boxPrefab, boxCat, boxSide);
 			m_sSoBoxModel = boxPrefab;
-			if (box && !EDN_Scenario.SetModel(box, boxPrefab, boxLabel))
+			if (box && box.m_iCat == EDN_ECat.OBJECT && !EDN_Scenario.SetModel(box, boxPrefab, boxLabel))
 				EDN_Interact.SetStatus("Could not place " + boxLabel + " (see log).");
 		}
 		else if (Is(name, "edn_so_pick_") && soldier)
@@ -4607,7 +5083,7 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 	{
 		string name = w.GetName();
 		if (name == "edn_view")
-			EDN_Interact.OnMouseUp();
+			EDN_Interact.OnMouseLeave();
 		else if (name == "edn_camup" || name == "edn_camdn")
 			EDN_Interact.s_fCamVertical = 0;
 
@@ -4710,6 +5186,10 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			return OnSoldierClick(name);
 		if (Is(name, "edn_lv_"))
 			return OnLeaveClick(name);
+		if (Is(name, "edn_ck_"))
+			return OnCheckClick(name);
+		if (Is(name, "edn_nw_"))
+			return OnNewClick(name);
 		if (Is(name, "edn_sky") && button == 0)
 			return OnSkyClick(name);
 
@@ -4728,6 +5208,8 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 				target = m_wSoFile;
 			else if (name == "edn_ed_soname")
 				target = m_wSoName;
+			else if (name == "edn_ed_winnote")
+				target = m_wWinNote;
 			if (target)
 				target.ActivateWriteMode(true);
 			return true;
@@ -4751,6 +5233,14 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			EDN_EdenGameMode mode = EDN_EdenGameMode.GetEden();
 			if (!mode)
 				return true;
+
+			if (name == "edn_start" && !EDN_Scenario.IsPlaying() && EDN_Check.Run() > 0)
+			{
+				m_bCheck = true;
+				EDN_Interact.s_bMenu = false;
+				EDN_Interact.MarkDirty();
+				return true;
+			}
 
 			string result;
 			if (name == "edn_start")
@@ -4836,8 +5326,15 @@ class EDN_EdenUI : ScriptedWidgetEventHandler
 			EDN_Lang.Toggle();
 		else if (name == "edn_clear")
 		{
-			EDN_Scenario.Clear();
-			EDN_Interact.SetStatus("New scenario.");
+			if (EDN_Scenario.Count() > 0)
+			{
+				m_bNew = true;
+			}
+			else
+			{
+				EDN_Scenario.Clear();
+				EDN_Interact.SetStatus("New scenario.");
+			}
 		}
 		else if (name == "edn_soldiers")
 			OpenSoldiers(m_iSoldier, 0);

@@ -754,7 +754,7 @@ class EDN_Soldiers
 		{
 			for (int n = 0; n < soldier.m_aExtraQty[e]; n++)
 			{
-				if (!Carry(manager, extra))
+				if (!Mount(unit, manager, extra) && !Carry(manager, extra))
 					refused++;
 			}
 		}
@@ -796,6 +796,28 @@ class EDN_Soldiers
 		if (!done && fresh)
 			SCR_EntityHelper.DeleteEntityAndChildren(fresh);
 		return done;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Night vision goes on the helmet when the helmet has a place for it, ready to be used.
+	protected static bool Mount(IEntity unit, SCR_InventoryStorageManagerComponent manager, string prefab)
+	{
+		if (!prefab.Contains("Nightvision") && !prefab.Contains("NVG"))
+			return false;
+
+		IEntity hat = WornIn(unit, 0);
+		if (!hat)
+			return false;
+
+		array<Managed> found = {};
+		hat.FindComponents(BaseInventoryStorageComponent, found);
+		foreach (Managed one : found)
+		{
+			BaseInventoryStorageComponent storage = BaseInventoryStorageComponent.Cast(one);
+			if (storage && Put(manager, prefab, storage, -1))
+				return true;
+		}
+		return false;
 	}
 
 	//------------------------------------------------------------------------------------------------

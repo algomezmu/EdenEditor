@@ -62,6 +62,15 @@ class EDN_Lang
 	static const string RAW = "~";
 
 	//------------------------------------------------------------------------------------------------
+	// A text in both languages, without the table.
+	static string Say(string english, string spanish)
+	{
+		if (IsSpanish())
+			return RAW + spanish;
+		return RAW + english;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	static string Tr(string text)
 	{
 		if (text.StartsWith(RAW))
@@ -198,6 +207,9 @@ class EDN_Lang
 	protected static void BuildTable()
 	{
 		// Whole sentences first: the single words below would translate parts of them.
+		Add("switches on:", "activa:");
+		Add("switches off:", "desactiva:");
+		Add("completes:", "cumple:");
 		Add("that vehicle has no driver: press driver + gunners first.", "Ese vehículo no tiene conductor: pulsa antes CONDUCTOR + ARTILLEROS.");
 		Add("seat: auto", "asiento: automático");
 		Add("select an object first.", "Selecciona antes un objeto.");

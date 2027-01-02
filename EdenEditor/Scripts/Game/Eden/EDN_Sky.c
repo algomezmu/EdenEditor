@@ -1,7 +1,8 @@
 // The hour of the mission. It is one more line of the scenario ("SKY;minutes;clock runs"), so undo, the
 // saves and the other editors get it like any object. Without that line the hour of the map stays as it is.
 //
-// It is the same hour while editing and during the mission: START and STOP do not touch it.
+// It is the same hour while editing and during the mission: START and STOP do not touch it. Only when a trigger
+// changed the hour or the speed of time, STOP goes back to those of the mission.
 //
 // Only the machine that runs the game can set the hour; the game itself tells everybody else.
 
@@ -9,17 +10,22 @@ class EDN_Sky
 {
 	static const int NUMBER = 1999999999;		// see EDN_Board.NumberOf
 	static const string HEAD = "SKY";
+	static const int MAX_SPEED = 120;
+	protected static const float REAL_DAY = 86400;
 	protected static const int DAY = 1440;
 	protected static const int NOON = 720;
 
 	protected static bool s_bSet;
 	protected static int s_iMinutes = NOON;
 	protected static bool s_bRuns;
+	protected static int s_iSpeed = 1;			// 6: an hour of the mission takes ten minutes
 
 	protected static string s_sDone;			// server: what was set last
 	protected static bool s_bKnown;				// server: the hour of the map was noted down
 	protected static float s_fMapHour;
 	protected static bool s_bMapRuns;
+	protected static float s_fMapDay;
+	protected static bool s_bTouched;			// server: a trigger changed the hour or the speed
 	protected static float s_fWait;
 
 	//------------------------------------------------------------------------------------------------
@@ -28,6 +34,7 @@ class EDN_Sky
 		s_bSet = false;
 		s_iMinutes = NOON;
 		s_bRuns = false;
+		s_iSpeed = 1;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -112,6 +119,67 @@ class EDN_Sky
 	}
 
 	//------------------------------------------------------------------------------------------------
+	static int Speed()
+	{
+		return s_iSpeed;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void SetSpeed(int speed)
+	{
+		if (s_bRuns)
+			Set(Now());
+		s_iSpeed = Math.ClampInt(speed, 1, MAX_SPEED);
+		s_bRuns = true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// x1, x2, x6, x12, x24, x60, and x1 again.
+	static int NextSpeed(int speed)
+	{
+		array<int> speeds = {1, 2, 6, 12, 24, 60};
+		foreach (int candidate : speeds)
+		{
+			if (candidate > speed)
+				return candidate;
+		}
+		return 1;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// A trigger changes the hour or the speed of time (see EDN_Item). It is no change of the mission: nothing of it is
+	// saved, and EndRun takes it back.
+	static void FromTrigger(int hour, int minutes, int clock)
+	{
+		TimeAndWeatherManagerEntity manager = Manager();
+		if (!manager || !Replication.IsServer() || (hour == 0 && clock == 0))
+			return;
+
+		if (clock != 0)
+			manager.SetIsDayAutoAdvanced(clock > 0);
+		if (clock > 0)
+			manager.SetDayDuration(REAL_DAY / clock);
+		if (hour == 2)
+			minutes += Now();
+		while (minutes >= DAY)
+		{
+			minutes -= DAY;
+		}
+		if (hour != 0)
+			manager.SetTimeOfTheDay(minutes / 60.0, true);
+		s_bTouched = true;
+		Print(string.Format("[EDEN] Sky: a trigger changed it (hour %1, %2 minutes, speed %3)", hour, minutes, clock), LogLevel.NORMAL);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	static void EndRun()
+	{
+		if (s_bTouched)
+			s_sDone = "trigger";
+		s_bTouched = false;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// Shortly after sunrise and shortly before sunset of the date of the map.
 	static int Dawn()
 	{
@@ -152,7 +220,7 @@ class EDN_Sky
 		int runs = 0;
 		if (s_bRuns)
 			runs = 1;
-		lines.Insert(string.Format("%1;%2;%3", HEAD, s_iMinutes, runs));
+		lines.Insert(string.Format("%1;%2;%3;%4", HEAD, s_iMinutes, runs, s_iSpeed));
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -166,6 +234,9 @@ class EDN_Sky
 
 		Set(parts[1].ToInt());
 		s_bRuns = parts[2] == "1";
+		s_iSpeed = 1;
+		if (parts.Count() > 3)
+			s_iSpeed = Math.ClampInt(parts[3].ToInt(), 1, MAX_SPEED);
 		return true;
 	}
 
@@ -188,6 +259,7 @@ class EDN_Sky
 			s_bKnown = true;
 			s_fMapHour = manager.GetTimeOfTheDay();
 			s_bMapRuns = manager.GetIsDayAutoAdvanced();
+			s_fMapDay = manager.GetDayDuration();
 		}
 
 		// A dedicated server has no scenario of its own while the others edit, only its text.
@@ -210,17 +282,19 @@ class EDN_Sky
 			s_sDone = string.Empty;
 			manager.SetTimeOfTheDay(s_fMapHour, true);
 			manager.SetIsDayAutoAdvanced(s_bMapRuns);
+			manager.SetDayDuration(s_fMapDay);
 			Print("[EDEN] Sky: the hour of the map", LogLevel.NORMAL);
 			return;
 		}
 
-		string wanted = string.Format("%1;%2", s_iMinutes, s_bRuns);
+		string wanted = string.Format("%1;%2;%3", s_iMinutes, s_bRuns, s_iSpeed);
 		if (wanted == s_sDone)
 			return;
 
 		s_sDone = wanted;
 		manager.SetIsDayAutoAdvanced(s_bRuns);
+		manager.SetDayDuration(REAL_DAY / s_iSpeed);
 		manager.SetTimeOfTheDay(s_iMinutes / 60.0, true);
-		Print(string.Format("[EDEN] Sky: %1 minutes after midnight, the clock runs: %2", s_iMinutes, s_bRuns), LogLevel.NORMAL);
+		Print(string.Format("[EDEN] Sky: %1 minutes after midnight, the clock runs: %2, speed %3", s_iMinutes, s_bRuns, s_iSpeed), LogLevel.NORMAL);
 	}
 }

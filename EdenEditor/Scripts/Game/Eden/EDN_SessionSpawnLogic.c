@@ -14,6 +14,7 @@ class EDN_SessionSpawnLogic : EDN_MissionSpawnLogic
 		{
 			if (m_aWaiting.Find(playerId) < 0)
 				m_aWaiting.Insert(playerId);
+			EndChoice_S(playerId);
 			return;
 		}
 
@@ -40,6 +41,7 @@ class EDN_SessionSpawnLogic : EDN_MissionSpawnLogic
 	// The mission stopped: every connected player deploys again when it starts the next time.
 	void WaitAll_S()
 	{
+		EndChoices_S();
 		array<int> ids = {};
 		GetGame().GetPlayerManager().GetPlayers(ids);
 		foreach (int id : ids)

@@ -86,6 +86,9 @@ class EDN_Links
 			AddAll(ends, self, item.m_aFx, "Launches:");
 			AddAll(ends, self, item.m_aHide, "Shows:");
 			AddAll(ends, self, item.m_aDrop, "Empties:");
+			AddAll(ends, self, item.m_aOn, "Switches on:");
+			AddAll(ends, self, item.m_aOff, "Switches off:");
+			AddAll(ends, self, item.m_aDone, "Completes:");
 			Add(ends, self, item.m_iBoardVehicle, "They board:");
 			AddAll(ends, self, item.m_aBoard, "Boards:");
 		}
@@ -113,7 +116,7 @@ class EDN_Links
 			else if (other.m_iCat == EDN_ECat.TRIGGER)
 			{
 				bool linked = other.m_iLink == self || other.m_iBoardVehicle == self || other.m_aWatch.Contains(self) || other.m_aFx.Contains(self);
-				if (linked || other.m_aHide.Contains(self) || other.m_aDrop.Contains(self) || other.m_aBoard.Contains(self))
+				if (linked || other.m_aHide.Contains(self) || other.m_aDrop.Contains(self) || other.m_aBoard.Contains(self) || other.m_aOn.Contains(self) || other.m_aOff.Contains(self) || other.m_aDone.Contains(self))
 					Add(ends, self, other.m_iId, "Trigger:");
 			}
 		}

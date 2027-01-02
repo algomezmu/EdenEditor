@@ -27,6 +27,8 @@ class EDN_Board
 		string head = line.Substring(0, cut);
 		if (head == EDN_Sky.HEAD)
 			return EDN_Sky.NUMBER;
+		if (head == EDN_Rules.HEAD)
+			return EDN_Rules.NUMBER;
 		if (head != "SOLDIER" && head != EDN_Squads.HEAD)
 			return head.ToInt();
 

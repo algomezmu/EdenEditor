@@ -183,6 +183,32 @@ class EDN_EdenGameMode : SCR_BaseGameMode
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected EDN_MissionSpawnLogic GetMissionLogic()
+	{
+		SCR_RespawnSystemComponent respawn = SCR_RespawnSystemComponent.GetInstance();
+		if (!respawn)
+			return null;
+
+		return EDN_MissionSpawnLogic.Cast(respawn.GetSpawnLogic());
+	}
+
+	//------------------------------------------------------------------------------------------------
+	void SpawnPointsChanged()
+	{
+		EDN_MissionSpawnLogic logic = GetMissionLogic();
+		if (logic && Replication.IsServer())
+			logic.Refresh_S();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	void SpawnPointChosen(int playerId, int id, bool kit)
+	{
+		EDN_MissionSpawnLogic logic = GetMissionLogic();
+		if (logic && Replication.IsServer())
+			logic.Choose_S(playerId, id, kit);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected EDN_SessionSpawnLogic GetSessionLogic()
 	{
 		SCR_RespawnSystemComponent respawn = SCR_RespawnSystemComponent.GetInstance();

@@ -52,6 +52,16 @@ class EDN_Item
 	int m_iClass;		// units: configured soldier it is (see EDN_Soldiers), 0 = as the prefab
 	ref array<int> m_aOffer = {};	// props: configured soldiers the box offers to the players
 	int m_iOfferUse = 1;	// props: 1 a player takes the equipment, 2 the soldier joins the player, 3 both
+	bool m_bOff;			// spawn points, markers, triggers: switched off until a trigger switches them on (see EDN_State)
+	ref array<int> m_aOn = {};		// triggers: what it switches on / shows
+	ref array<int> m_aOff = {};		// triggers: what it switches off / removes
+	ref array<int> m_aDone = {};	// triggers: markers of completed objectives
+	int m_iHour;			// triggers: 0 leaves the hour alone, 1 sets it, 2 moves it on
+	int m_iMinutes = 360;	// and the minutes, after midnight or to add
+	int m_iClock;			// triggers: speed of time, 0 leaves it alone, -1 stops it
+	int m_iLeft;			// "destroyed" triggers: fires when less than this percentage is left, 0 = see m_bAll
+	int m_iMost;			// the most units of the list that were seen alive
+	string m_sNote;			// markers: what is read with the mouse over it
 	bool m_bMissing;	// its prefab could not be loaded (the mod is not active): kept so that saving does not lose it
 	int m_iType;		// triggers: 0 area, 1 destruction of objects (no area)
 	bool m_bAll;		// triggers: every watched unit / object must match, not just one
@@ -85,6 +95,9 @@ class EDN_Scenario
 	protected static ref array<ref EDN_Item> s_aItems = {};
 	protected static ref array<int> s_aSel = {};
 	protected static ref array<IEntity> s_aRuntime = {};
+	protected static const int PARK_SIDE = 30;
+	protected static const float PARK_STEP = 12;
+	protected static int s_iParked;
 	protected static ref map<IEntity, ref array<IEntity>> s_mPreview = new map<IEntity, ref array<IEntity>>();	// editor client of a dedicated server: members of a group preview
 	protected static ref map<int, AIGroup> s_mGate = new map<int, AIGroup>();
 	protected static ref map<int, ref array<int>> s_mFollow = new map<int, ref array<int>>();	// held waypoint -> later waypoints of the same route
@@ -1138,9 +1151,17 @@ class EDN_Scenario
 
 	//------------------------------------------------------------------------------------------------
 	// Far away at sea level. SetOrigin does not move characters and vehicles on the other machines, Teleport does.
+	// Everything gets a place of its own: a hundred soldiers and vehicles inside each other push all the time, and
+	// that took the game from 60 to 10 pictures per second.
 	protected static void ParkAt(IEntity entity)
 	{
-		vector park = Vector(5, Math.Max(GetGame().GetWorld().GetSurfaceY(5, 5), 0) + 1, 5);
+		if (s_iParked >= PARK_SIDE * PARK_SIDE)
+			s_iParked = 0;
+		int row = s_iParked / PARK_SIDE;
+		float px = 5 + (s_iParked - row * PARK_SIDE) * PARK_STEP;
+		float pz = 5 + row * PARK_STEP;
+		s_iParked++;
+		vector park = Vector(px, Math.Max(GetGame().GetWorld().GetSurfaceY(px, pz), 0) + 1, pz);
 		BaseGameEntity body = BaseGameEntity.Cast(entity);
 		if (body)
 		{
@@ -1572,6 +1593,9 @@ class EDN_Scenario
 			other.m_aHide.RemoveItem(id);
 			other.m_aDrop.RemoveItem(id);
 			other.m_aBoard.RemoveItem(id);
+			other.m_aOn.RemoveItem(id);
+			other.m_aOff.RemoveItem(id);
+			other.m_aDone.RemoveItem(id);
 			if (other.m_iBoardVehicle == id)
 				other.m_iBoardVehicle = 0;
 		}
@@ -1645,6 +1669,15 @@ class EDN_Scenario
 			copy.m_iClass = item.m_iClass;
 			copy.m_aOffer.Copy(item.m_aOffer);
 			copy.m_iOfferUse = item.m_iOfferUse;
+			copy.m_bOff = item.m_bOff;
+			copy.m_iHour = item.m_iHour;
+			copy.m_iMinutes = item.m_iMinutes;
+			copy.m_iClock = item.m_iClock;
+			copy.m_iLeft = item.m_iLeft;
+			copy.m_sNote = item.m_sNote;
+			copy.m_aOn.Copy(item.m_aOn);
+			copy.m_aOff.Copy(item.m_aOff);
+			copy.m_aDone.Copy(item.m_aDone);
 			copy.m_aLootPrefab.Copy(item.m_aLootPrefab);
 			copy.m_aLootQty.Copy(item.m_aLootQty);
 			idMap.Insert(item.m_iId, copy.m_iId);
@@ -1935,6 +1968,45 @@ class EDN_Scenario
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// What a trigger switches on (shows), off (removes) or marks as done. Picked again = removed from the list.
+	static string ToggleSwitch(EDN_Item trigger, EDN_Item target, notnull array<int> ids, bool markersOnly)
+	{
+		if (!trigger || trigger.m_iCat != EDN_ECat.TRIGGER)
+			return "Select a trigger first.";
+		if (markersOnly && (!target || target.m_iCat != EDN_ECat.MARKER))
+			return EDN_Lang.Say("Pick a map marker.", "Elige un marcador del mapa.");
+		if (!EDN_State.CanSwitch(target) || target == trigger)
+			return EDN_Lang.Say("Pick a spawn point, a map marker or another trigger.", "Elige un punto de aparición, un marcador del mapa u otro disparador.");
+
+		int at = ids.Find(target.m_iId);
+		if (at >= 0)
+		{
+			ids.RemoveOrdered(at);
+			return EDN_Lang.Say("Removed from the list: ", "Quitado de la lista: ") + TitleOf(target);
+		}
+		ids.Insert(target.m_iId);
+		return EDN_Lang.Say("Added to the list: ", "Añadido a la lista: ") + TitleOf(target);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Spawn points: the author gave it a name, in its window or in a mission made by a program.
+	static bool HasName(EDN_Item item)
+	{
+		return !item.m_sText.IsEmpty() || EDN_Palette.IndexOf(EDN_Palette.PathOf(item.m_sPrefab)) >= 0 && EDN_Palette.GetLabel(EDN_Palette.IndexOf(EDN_Palette.PathOf(item.m_sPrefab))) != item.m_sLabel;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The name the author gave to a spawn point or marker, else the one of its kind.
+	static string TitleOf(EDN_Item item)
+	{
+		if (item.m_iCat == EDN_ECat.MARKER)
+			return EDN_Markers.Caption(item);
+		if (item.m_iCat == EDN_ECat.SYSTEM && !item.m_sText.IsEmpty())
+			return item.m_sText;
+		return item.m_sLabel;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// An effect the trigger launches (picked again = removed).
 	static string ToggleFx(EDN_Item trigger, EDN_Item effect)
 	{
@@ -2143,9 +2215,17 @@ class EDN_Scenario
 		else if (AIGroup.Cast(entity) || AIWaypoint.Cast(entity) || SCR_ReplicatedParticleEffectEntity.Cast(entity) || Vehicle.Cast(entity))
 			stale = true;
 
-		if (stale && s_aKeep.Find(entity) < 0 && vector.DistanceSq(entity.GetOrigin(), ParkPosition()) > 100)
+		if (stale && s_aKeep.Find(entity) < 0 && !IsParked(entity.GetOrigin()))
 			s_aStale.Insert(entity);
 		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// True for the corner of the map where the removed entities are.
+	static bool IsParked(vector position)
+	{
+		float side = PARK_SIDE * PARK_STEP + 20;
+		return position[0] < side && position[2] < side;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -2626,6 +2706,8 @@ class EDN_Scenario
 	{
 		EDN_Props.Reset();
 		EDN_Sky.Reset();
+		EDN_Rules.Clear();
+		EDN_State.Clear();
 		s_aItems.Clear();
 		s_aSel.Clear();
 		EDN_Team.Reset();
@@ -2660,6 +2742,7 @@ class EDN_Scenario
 		s_aSel.Clear();
 		EDN_Soldiers.Clear();
 		EDN_Sky.Clear();
+		EDN_Rules.Clear();
 		s_sName = string.Empty;
 	}
 
@@ -3220,6 +3303,7 @@ class EDN_Scenario
 	protected static void BuildLines(notnull array<string> lines)
 	{
 		EDN_Sky.Save(lines);
+		EDN_Rules.Save(lines);
 		EDN_Soldiers.Save(lines);
 		foreach (EDN_Item item : s_aItems)
 		{
@@ -3294,9 +3378,16 @@ class EDN_Scenario
 
 		string board = EDN_Soldiers.JoinIds(item.m_aBoard);
 		string offer = EDN_Soldiers.JoinIds(item.m_aOffer);
+		int off = 0;
+		if (item.m_bOff)
+			off = 1;
+		string note = item.m_sNote;
+		note.Replace(";", ",");
+		string switches = string.Format(";%1;%2;%3;%4;%5;%6;%7;%8", off, EDN_Soldiers.JoinIds(item.m_aOn), EDN_Soldiers.JoinIds(item.m_aOff), EDN_Soldiers.JoinIds(item.m_aDone), item.m_iHour, item.m_iMinutes, item.m_iClock, item.m_iLeft);
+		switches += ";" + note;
 		string last = string.Format(";%1;%2;%3;%4;%5", item.m_iBoardVehicle, board, item.m_iClass, offer, item.m_iOfferUse);
 
-		return string.Format("%1;%2;%3;%4;%5;%6;%7;%8;%9", dead, locked, item.m_iType, watch, all, item.m_fDelay, text, fx, item.m_iFx) + ";" + item.m_iCount.ToString() + ";" + hide + ";" + loot + ";" + item.m_iCrew.ToString() + ";" + item.m_iSeat.ToString() + ";" + drop + last;
+		return string.Format("%1;%2;%3;%4;%5;%6;%7;%8;%9", dead, locked, item.m_iType, watch, all, item.m_fDelay, text, fx, item.m_iFx) + ";" + item.m_iCount.ToString() + ";" + hide + ";" + loot + ";" + item.m_iCrew.ToString() + ";" + item.m_iSeat.ToString() + ";" + drop + last + switches;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -3377,7 +3468,7 @@ class EDN_Scenario
 	}
 
 	//------------------------------------------------------------------------------------------------
-	protected static string NamePath(string name)
+	static string NamePath(string name)
 	{
 		return string.Format("%1/%2.edn", SaveDir(), name);
 	}
@@ -3455,7 +3546,7 @@ class EDN_Scenario
 	{
 		array<string> lines = {};
 		BuildLines(lines);
-		string text;
+		string text = EDN_Rules.MapLine() + "\n";
 		foreach (string line : lines)
 		{
 			text += line + "\n";
@@ -3475,7 +3566,7 @@ class EDN_Scenario
 		{
 			array<string> parts = {};
 			line.Split(";", parts, false);
-			if (parts.Count() >= 11 && parts[0].ToInt() > 0 || parts.Count() > 2 && (parts[0] == "SOLDIER" || parts[0] == EDN_Squads.HEAD) || parts[0] == EDN_Sky.HEAD)
+			if (parts.Count() >= 11 && parts[0].ToInt() > 0 || parts.Count() > 2 && (parts[0] == "SOLDIER" || parts[0] == EDN_Squads.HEAD) || parts[0] == EDN_Sky.HEAD || parts[0] == EDN_Rules.HEAD)
 				lines.Insert(line);
 		}
 		if (lines.IsEmpty())
@@ -3520,6 +3611,7 @@ class EDN_Scenario
 
 		array<string> lines = {};
 		BuildLines(lines);
+		fh.WriteLine(EDN_Rules.MapLine());
 		foreach (string line : lines)
 		{
 			fh.WriteLine(line);
@@ -3757,6 +3849,20 @@ class EDN_Scenario
 				if (!item.m_aOffer.IsEmpty())
 					item.m_iOfferUse = Math.ClampInt(parts[41].ToInt(), 1, 3);
 			}
+
+			if (parts.Count() >= 50)
+			{
+				item.m_bOff = parts[42].ToInt() != 0;
+				ParseIds(parts[43], item.m_aOn);
+				ParseIds(parts[44], item.m_aOff);
+				ParseIds(parts[45], item.m_aDone);
+				item.m_iHour = Math.ClampInt(parts[46].ToInt(), 0, 2);
+				item.m_iMinutes = Math.ClampInt(parts[47].ToInt(), 0, 1439);
+				item.m_iClock = Math.ClampInt(parts[48].ToInt(), -1, EDN_Sky.MAX_SPEED);
+				item.m_iLeft = Math.ClampInt(parts[49].ToInt(), 0, 99);
+				if (parts.Count() > 50)
+					item.m_sNote = parts[50];
+			}
 			return true;
 		}
 
@@ -3803,7 +3909,7 @@ class EDN_Scenario
 		{
 			array<string> parts = {};
 			line.Split(";", parts, false);
-			if (EDN_Sky.Load(parts) || EDN_Soldiers.Load(parts))
+			if (EDN_Sky.Load(parts) || EDN_Rules.Load(parts) || EDN_Soldiers.Load(parts))
 				continue;
 
 			EDN_Item item = new EDN_Item();
@@ -3872,6 +3978,9 @@ class EDN_Scenario
 			RemapIds(created[i].m_aHide, idMap);
 			RemapIds(created[i].m_aDrop, idMap);
 			RemapIds(created[i].m_aBoard, idMap);
+			RemapIds(created[i].m_aOn, idMap);
+			RemapIds(created[i].m_aOff, idMap);
+			RemapIds(created[i].m_aDone, idMap);
 			int newCarrier;
 			if (created[i].m_iBoardVehicle > 0 && !idMap.Find(created[i].m_iBoardVehicle, newCarrier))
 				newCarrier = 0;
@@ -3934,6 +4043,8 @@ class EDN_Scenario
 
 			if (removed.m_iId == EDN_Sky.NUMBER)
 				EDN_Sky.Clear();
+			else if (removed.m_iId == EDN_Rules.NUMBER)
+				EDN_Rules.Clear();
 			else if (removed.m_iId < 0)
 				EDN_Soldiers.Drop(-removed.m_iId);
 			else
@@ -3948,7 +4059,7 @@ class EDN_Scenario
 
 			array<string> parts = {};
 			change.m_sAfter.Split(";", parts, false);
-			if (EDN_Sky.Load(parts))
+			if (EDN_Sky.Load(parts) || EDN_Rules.Load(parts))
 				continue;
 			if (EDN_Soldiers.Replace(parts))
 			{
@@ -3998,7 +4109,7 @@ class EDN_Scenario
 	protected static void InsertAfter(EDN_Item item, int prev)
 	{
 		int at = -1;
-		if (prev < 0 || prev == EDN_Board.FIRST || prev == EDN_Sky.NUMBER)
+		if (prev < 0 || prev == EDN_Board.FIRST || prev == EDN_Sky.NUMBER || prev == EDN_Rules.NUMBER)
 			at = 0;
 		else if (prev > 0)
 		{
@@ -4138,6 +4249,15 @@ class EDN_Scenario
 		item.m_iBoardVehicle = wanted.m_iBoardVehicle;
 		item.m_iClass = wanted.m_iClass;
 		item.m_iOfferUse = wanted.m_iOfferUse;
+		item.m_bOff = wanted.m_bOff;
+		item.m_iHour = wanted.m_iHour;
+		item.m_iMinutes = wanted.m_iMinutes;
+		item.m_iClock = wanted.m_iClock;
+		item.m_iLeft = wanted.m_iLeft;
+		item.m_sNote = wanted.m_sNote;
+		item.m_aOn.Copy(wanted.m_aOn);
+		item.m_aOff.Copy(wanted.m_aOff);
+		item.m_aDone.Copy(wanted.m_aDone);
 		item.m_iType = wanted.m_iType;
 		item.m_bAll = wanted.m_bAll;
 		item.m_fDelay = wanted.m_fDelay;

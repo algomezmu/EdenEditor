@@ -36,6 +36,7 @@ class EDN_Boxes
 	protected static ref array<ref EDN_Box> s_aBoxes = {};
 	protected static ref array<ref EDN_BoxOffer> s_aOffers = {};
 	protected static ref map<int, SCR_AIGroup> s_mSquads = new map<int, SCR_AIGroup>();
+	protected static ref map<int, string> s_mKit = new map<int, string>();		// server: the last equipment of each player
 	protected static string s_sText;		// what the clients were told
 	protected static string s_sIncoming;
 	protected static int s_iRun;
@@ -84,6 +85,8 @@ class EDN_Boxes
 			EDN_Item item = EDN_Scenario.Get(i);
 			if (item.m_iCat == EDN_ECat.OBJECT && !item.m_aOffer.IsEmpty() && item.m_Entity)
 				now += string.Format("%1;%2;%3;%4\n", item.m_iId, item.m_vPos, EDN_Soldiers.JoinIds(item.m_aOffer), item.m_iOfferUse);
+			else if (item.m_iCat == EDN_ECat.SYSTEM && !item.m_aOffer.IsEmpty())
+				now += EDN_Soldiers.JoinIds(item.m_aOffer) + "\n";
 		}
 		if (!now.IsEmpty())
 		{
@@ -96,10 +99,13 @@ class EDN_Boxes
 
 		map<int, SCR_AIGroup> squads = new map<int, SCR_AIGroup>();
 		squads.Copy(s_mSquads);
+		map<int, string> kits = new map<int, string>();
+		kits.Copy(s_mKit);
 		bool told = !s_sText.IsEmpty();
 		OnPlay();
 		s_sSeen = now;
 		s_mSquads.Copy(squads);
+		s_mKit.Copy(kits);
 		if (told && now.IsEmpty())
 			Tell(-1);
 	}
@@ -118,6 +124,16 @@ class EDN_Boxes
 		for (int i = 0; i < EDN_Scenario.Count(); i++)
 		{
 			EDN_Item item = EDN_Scenario.Get(i);
+			if (item.m_iCat == EDN_ECat.SYSTEM)
+			{
+				// A spawn point: its players appear with the equipment of these soldiers.
+				foreach (int spawnId : item.m_aOffer)
+				{
+					if (wanted.Find(spawnId) < 0)
+						wanted.Insert(spawnId);
+				}
+				continue;
+			}
 			if (item.m_iCat != EDN_ECat.OBJECT || item.m_aOffer.IsEmpty() || !item.m_Entity)
 				continue;
 
@@ -138,7 +154,7 @@ class EDN_Boxes
 			}
 		}
 
-		if (s_aBoxes.IsEmpty())
+		if (wanted.IsEmpty())
 			return;
 
 		// A model of every soldier is dressed far away and its equipment noted down.
@@ -210,6 +226,7 @@ class EDN_Boxes
 		s_aBoxes.Clear();
 		s_aOffers.Clear();
 		s_mSquads.Clear();
+		s_mKit.Clear();
 		s_sText = string.Empty;
 	}
 
@@ -380,6 +397,7 @@ class EDN_Boxes
 
 		if (use == EQUIP)
 		{
+			s_mKit.Set(pc.GetPlayerId(), offer.m_sKit);
 			if (!EDN_Soldiers.Unpack(player, offer.m_sKit))
 			{
 				Print("[EDEN] Boxes: the equipment of " + offer.m_sName + " could not be applied completely", LogLevel.WARNING);
@@ -389,6 +407,59 @@ class EDN_Boxes
 			return "You are now equipped as: " + offer.m_sName;
 		}
 		return Recruit(pc, player, box, offer);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The player appears with what he took from a box the last time.
+	static bool KeepsKit(int playerId)
+	{
+		return EDN_Rules.s_bKeepKit && s_mKit.Contains(playerId);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Server: a player appeared. Who had taken equipment from a box gets it again, complete; the others get the
+	// equipment of the configured soldier of their spawn point (0 = none).
+	static void Reequip(int playerId, IEntity entity, int soldierId)
+	{
+		if (!entity)
+			return;
+
+		if (KeepsKit(playerId))
+			GetGame().GetCallqueue().CallLater(ReequipNow, 800, false, playerId, entity);
+		else if (soldierId > 0)
+			GetGame().GetCallqueue().CallLater(EquipAs, 500, false, playerId, entity, soldierId, 0);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Right after the start the equipment of the soldiers is still being noted down.
+	protected static void EquipAs(int playerId, IEntity entity, int soldierId, int tries)
+	{
+		if (!entity || !EDN_Crew.IsAlive(entity))
+			return;
+
+		EDN_BoxOffer offer = FindOffer(soldierId);
+		if (!offer || offer.m_sKit.IsEmpty())
+		{
+			if (tries < 20)
+				GetGame().GetCallqueue().CallLater(EquipAs, 300, false, playerId, entity, soldierId, tries + 1);
+			else
+				Print("[EDEN] Boxes: no equipment for the configured soldier " + soldierId, LogLevel.WARNING);
+			return;
+		}
+
+		bool complete = EDN_Soldiers.Unpack(entity, offer.m_sKit);
+		Print(string.Format("[EDEN] Boxes: player %1 appears as %2 (complete: %3)", playerId, offer.m_sName, complete), LogLevel.NORMAL);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected static void ReequipNow(int playerId, IEntity entity)
+	{
+		string kit;
+		if (!entity || !EDN_Crew.IsAlive(entity) || !s_mKit.Find(playerId, kit) || kit.IsEmpty())
+			return;
+
+		bool complete = EDN_Soldiers.Unpack(entity, kit);
+		Print(string.Format("[EDEN] Boxes: player %1 has the equipment of his box again (complete: %2)", playerId, complete), LogLevel.NORMAL);
 	}
 
 	//------------------------------------------------------------------------------------------------

@@ -76,6 +76,29 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
 - **Hidden units:** place a trigger and open its window (EDIT...). Under **REVEAL UNITS** press PICK IN VIEW and click the units or groups that must stay hidden. They vanish when the mission starts and appear where you placed them when the trigger fires. Picking one unit of a group takes the whole group.
 - **Equipment in props:** select a prop (crate, box) and press EQUIPMENT... (or right-click, EQUIPMENT...). Search the catalog, click an item to add it (once; X removes it). Arsenal boxes offer exactly the listed items, unlimited and free of supplies, for every player; other props get one of each item in their inventory when the mission starts. COPY LIST / PASTE LIST move the list through the clipboard or profile/EdenEquipment.txt (one prefab per line). Props without an inventory ignore the list.
 
+### Triggers that change the map, the spawn points and the hour
+
+The button at the top of the trigger window opens its second page:
+
+- **AT THE START**: a trigger that is OFF does nothing until another trigger switches it on. That is how triggers run in order. Spawn points and map markers have the same setting in their own windows.
+- **SWITCH ON / SHOW** and **SWITCH OFF / HIDE**: spawn points, map markers and other triggers.
+- **OBJECTIVE DONE**: the marker stays on the map, grey and with [OK].
+- **HOUR** and **SPEED OF TIME**: set an hour, move it forward, stop the clock or make it run up to 60 times faster. STOP brings the hour of the mission back.
+- A trigger of the type DESTROYED OBJECTS can also fire when less than 50, 30, 20 or 10 % of its list is left (MATCH).
+- The title of a marker is always on the map. Its description is shown with the mouse over it.
+
+### Spawn points
+
+- With several spawn points switched on, the player chooses where to appear. Spawn points with the same name are one place. Who does not answer in 90 seconds appears on any of them.
+- **APPEARS AS**, in the window of the spawn point: mark configured soldiers. With one, everybody appears with his equipment. With several, each player chooses. With none, they get the character of the spawn point.
+- **AFTER DYING** (tab SYSTEMS): the player keeps the last equipment he took from a box, complete again. It goes before the equipment of the spawn point.
+
+### Before you start, and NEW
+
+- START first lists what will probably not work, such as a trigger that nothing switches on. Click one to go there, or start anyway.
+- A mission made on another map gives a warning when you paste or load it.
+- NEW asks before it removes the mission.
+
 ### Effects and waypoints with a time
 
 - An effect starts with the mission, unless a trigger launches it. In its window, STARTS can be changed to "only by hand or a trigger".
@@ -108,6 +131,7 @@ In-game mission editor for Arma Reforger. Players download the mod from the Work
 | ONLY SOLDIERS GET OUT | The vehicle stops, the passengers get out, and driver and gunners drive on along their waypoints |
 | AI DECIDES | What the game does without this mod |
 
+- A gunner only fires at what he can see: end the route of an armoured vehicle where it has a clear view of the enemy. At night he notices enemies who do not shoot only from close by. For an assault use NEVER LEAVE, which drives on while the gunner fires; STAY INSIDE stops at the first contact.
 - Select a soldier or group to choose the **SEAT** and to override the vehicle: STAY INSIDE or GET OUT IN COMBAT.
 - **With a trigger:** open the trigger window and press PICK VEHICLES IN VIEW under **SOLDIERS GET OUT**. When it fires, the passengers of those vehicles get out, whatever their settings say. Driver and gunners stay.
 - Soldiers who got out are a group of their own from then on, and fight on foot. They do not follow the waypoints of the vehicle.
@@ -162,7 +186,7 @@ Ctrl+Z undo, Ctrl+Y redo, Ctrl+D copy, F go to the selection, Tab / Shift+Tab ne
 
 - Tab **SYSTEMS**, at the top: MAP, DAWN, DAY, DUSK, NIGHT, and steps of 1 hour and 15 minutes. MAP leaves the hour of the map as it is.
 - The hour is the same while you edit and while the mission runs. START and STOP do not change it. It stays until an editor sets another one, also during the mission.
-- **CLOCK RUNS** decides if time passes. It is off at first.
+- **CLOCK RUNS** decides if time passes. It is off at first. **SPEED OF TIME** makes it pass faster.
 - The hour is saved with the mission, goes through UNDO, and is the same for every editor and player.
 
 ## 12. Editing with several people

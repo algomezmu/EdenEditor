@@ -3,6 +3,8 @@
 
 class EDN_Markers
 {
+	static const string DONE_SIGN = "[OK] ";
+
 	protected static ref array<ref SCR_MapMarkerBase> s_aPlaced = {};
 	protected static ref array<int> s_aOwner = {};		// item id of each one
 
@@ -37,8 +39,26 @@ class EDN_Markers
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// The nearest one to KindColor in the list of colours of the map of the game.
+	protected static int MapColor(int kind)
+	{
+		switch (kind)
+		{
+			case 1: return 3;
+			case 2: return 7;
+			case 3: return 4;
+		}
+		return 0;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	static void Insert(EDN_Item item)
 	{
+		// Hidden until a trigger shows it.
+		int state = EDN_State.Of(item);
+		if (state == EDN_State.OFF)
+			return;
+
 		SCR_MapMarkerManagerComponent manager = SCR_MapMarkerManagerComponent.GetInstance();
 		if (!manager)
 		{
@@ -54,8 +74,13 @@ class EDN_Markers
 		SCR_MapMarkerBase marker = new SCR_MapMarkerBase();
 		marker.SetType(SCR_EMapMarkerType.PLACED_CUSTOM);
 		marker.SetWorldPos(mx, mz);
-		marker.SetCustomText(Caption(item));
-		marker.SetColorEntry(item.m_iFx);
+		string text = Caption(item);
+		if (state == EDN_State.DONE)
+			text = DONE_SIGN + text;
+		if (!item.m_sNote.IsEmpty())
+			text += "\n" + item.m_sNote;
+		marker.SetCustomText(text);
+		marker.SetColorEntry(MapColor(item.m_iFx));
 		marker.SetIconEntry(item.m_iFx);
 		marker.SetCanBeRemovedByOwner(false);
 		manager.InsertStaticMarker(marker, !mission, mission);
@@ -118,5 +143,79 @@ class EDN_Markers
 		manager.RemoveStaticMarker(s_aPlaced[at]);
 		s_aPlaced.RemoveOrdered(at);
 		s_aOwner.RemoveOrdered(at);
+	}
+}
+
+//------------------------------------------------------------------------------------------------
+// The description of a marker is the second line of its text: it is only read with the mouse over the marker. The
+// marker of a completed objective is grey.
+modded class SCR_MapMarkerWidgetComponent
+{
+	protected string m_sEdnTitle;
+	protected string m_sEdnNote;
+	protected bool m_bEdnDone;
+
+	//------------------------------------------------------------------------------------------------
+	override void SetText(string text, bool skipProfanityFilter = false)
+	{
+		m_sEdnNote = string.Empty;
+		if (text.StartsWith(EDN_Markers.DONE_SIGN))
+		{
+			m_bEdnDone = true;
+			SetColor(Color.Gray);
+		}
+		int cut = text.IndexOf("\n");
+		if (cut > 0)
+		{
+			m_sEdnTitle = text.Substring(0, cut);
+			m_sEdnNote = text.Substring(cut + 1, text.Length() - cut - 1);
+			text = m_sEdnTitle;
+		}
+		super.SetText(text, skipProfanityFilter);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override void SetColor(Color color)
+	{
+		if (!m_bEdnDone)
+		{
+			super.SetColor(color);
+			return;
+		}
+		ref Color grey = new Color(0.35, 0.35, 0.35, 1);
+		super.SetColor(grey);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override bool OnMouseEnter(Widget w, int x, int y)
+	{
+		if (!m_sEdnNote.IsEmpty() && m_wMarkerText)
+			m_wMarkerText.SetText(m_sEdnTitle + ": " + m_sEdnNote);
+		return super.OnMouseEnter(w, x, y);
+	}
+
+	//------------------------------------------------------------------------------------------------
+	override bool OnMouseLeave(Widget w, Widget enterW, int x, int y)
+	{
+		if (!m_sEdnNote.IsEmpty() && m_wMarkerText)
+			m_wMarkerText.SetText(m_sEdnTitle);
+		bool result = super.OnMouseLeave(w, enterW, x, y);
+		ShowEdnTitle();
+		return result;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The game only shows the text with the mouse over the marker. The title of a marker of the mission is always there.
+	override void SetTextVisible(bool state)
+	{
+		super.SetTextVisible(state);
+		ShowEdnTitle();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	protected void ShowEdnTitle()
+	{
+		if (m_wMarkerText && m_MarkerObject && m_MarkerObject.GetType() == SCR_EMapMarkerType.PLACED_CUSTOM && m_MarkerObject.GetMarkerOwnerID() < 0)
+			m_wMarkerText.SetVisible(true);
 	}
 }

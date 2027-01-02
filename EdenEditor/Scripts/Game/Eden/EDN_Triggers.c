@@ -87,9 +87,11 @@ class EDN_Triggers
 	{
 		s_fAccum = 0;
 		s_fSincePlay = 0;
+		EDN_State.Clear();
 		for (int i = 0; i < EDN_Scenario.Count(); i++)
 		{
 			EDN_Scenario.Get(i).m_bFired = false;
+			EDN_Scenario.Get(i).m_iMost = 0;
 		}
 	}
 
@@ -99,6 +101,8 @@ class EDN_Triggers
 		GetGame().GetCallqueue().Remove(Execute);
 		EDN_Hud.ClearMessage();
 		EDN_Effects.OnStop();
+		EDN_State.Clear();
+		EDN_Sky.EndRun();
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -146,6 +150,38 @@ class EDN_Triggers
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// "Less than X % left": soldiers of a group count one by one. The number at the start is the most that was seen,
+	// because the members of a group appear over several seconds.
+	protected static bool FewLeft(EDN_Item trigger)
+	{
+		int alive = 0;
+		foreach (int watchId : trigger.m_aWatch)
+		{
+			EDN_Item watched = EDN_Scenario.Find(watchId);
+			if (!watched || !watched.m_Entity)
+				continue;
+
+			if (watched.m_iCat != EDN_ECat.UNIT && watched.m_iCat != EDN_ECat.GROUP)
+			{
+				if (!EDN_Scenario.IsDestroyed(watched))
+					alive++;
+				continue;
+			}
+
+			array<IEntity> units = {};
+			EDN_Scenario.GetUnits(watched.m_Entity, units);
+			foreach (IEntity unit : units)
+			{
+				if (unit && IsAlive(unit))
+					alive++;
+			}
+		}
+
+		trigger.m_iMost = Math.Max(trigger.m_iMost, alive);
+		return trigger.m_iMost > 0 && alive * 100 < trigger.m_iMost * trigger.m_iLeft;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected static bool IsTriggered(EDN_Item trigger)
 	{
 		if (trigger.m_iType == 1)
@@ -153,6 +189,9 @@ class EDN_Triggers
 			// Objects are being created and woken up during the first moments of play.
 			if (s_fSincePlay < 3 || trigger.m_aWatch.IsEmpty())
 				return false;
+
+			if (trigger.m_iLeft > 0)
+				return FewLeft(trigger);
 
 			int destroyed = 0;
 			foreach (int watchId : trigger.m_aWatch)
@@ -284,6 +323,8 @@ class EDN_Triggers
 		}
 
 		EDN_Boarding.Order(trigger);
+		EDN_State.Apply(trigger);
+		EDN_Sky.FromTrigger(trigger.m_iHour, trigger.m_iMinutes, trigger.m_iClock);
 
 		if (trigger.m_iEffect == EFFECT_RELEASE)
 		{
@@ -318,6 +359,8 @@ class EDN_Triggers
 			if (trigger.m_iCat != EDN_ECat.TRIGGER)
 				continue;
 			if (trigger.m_bFired && trigger.m_bOnce)
+				continue;
+			if (!EDN_State.IsOn(trigger))
 				continue;
 
 			if (IsTriggered(trigger))

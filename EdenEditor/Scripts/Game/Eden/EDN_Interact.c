@@ -60,6 +60,12 @@ class EDN_Interact
 	protected static ref array<vector> s_aStartPos = {};
 	protected static ref array<float> s_aStartYaw = {};
 
+	protected static const float DRAG_REACH = 1500;
+	protected static const float CARRY_MAX = 2;
+	protected static bool s_bHeld;			// the real button was seen down during this drag
+	protected static vector s_vDragCam;
+	protected static vector s_vCarry;		// from the ground under the cursor to the object
+
 	//------------------------------------------------------------------------------------------------
 	static void SetStatus(string text)
 	{
@@ -89,6 +95,13 @@ class EDN_Interact
 
 		s_bDirty = false;
 		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// The real button: the events of the window only arrive while the cursor is over the map.
+	protected static bool Held()
+	{
+		return (Debug.GetMouseState(MouseState.LEFT) & Debug.MB_PRESSED_MASK) != 0;
 	}
 
 	//------------------------------------------------------------------------------------------------
@@ -237,7 +250,7 @@ class EDN_Interact
 		ToUnits(x, y, ux, uy);
 		float moved = Math.Sqrt(Math.Pow(ux - s_fRightX, 2) + Math.Pow(uy - s_fRightY, 2));
 		int held = System.GetTickCount() - s_iRightTick;
-		if (moved > DRAG_THRESHOLD || held > 350)
+		if (moved > DRAG_THRESHOLD || held > 350 || s_eDrag != EDN_EDrag.NONE)
 			return;
 
 		if (s_iArmed >= 0 || s_iLinkSource != 0)
@@ -339,6 +352,24 @@ class EDN_Interact
 	}
 
 	//------------------------------------------------------------------------------------------------
+	// Only the ground, nothing that stands on it. Far away an object would jump hundreds of metres with every pixel.
+	protected static bool GroundHit(float ux, float uy, out vector hit)
+	{
+		vector dir;
+		vector start = Ray(ux, uy, dir);
+		TraceParam param = new TraceParam();
+		param.Start = start;
+		param.End = start + dir * DRAG_REACH;
+		param.Flags = TraceFlags.WORLD;
+		float f = GetGame().GetWorld().TraceMove(param, null);
+		if (f >= 1)
+			return false;
+
+		hit = start + (param.End - start) * f;
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected static bool TerrainHit(float ux, float uy, out vector hit)
 	{
 		vector dir;
@@ -432,6 +463,15 @@ class EDN_Interact
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected static void Cursor(out float ux, out float uy)
+	{
+		int mx;
+		int my;
+		WidgetManager.GetMousePos(mx, my);
+		ToUnits(mx, my, ux, uy);
+	}
+
+	//------------------------------------------------------------------------------------------------
 	protected static void ToUnits(int x, int y, out float ux, out float uy)
 	{
 		WorkspaceWidget ws = GetGame().GetWorkspace();
@@ -516,6 +556,8 @@ class EDN_Interact
 	//------------------------------------------------------------------------------------------------
 	protected static void BeginDrag(EDN_EDrag mode, float ux, float uy, EDN_Item anchor)
 	{
+		s_bHeld = Held();
+		s_vDragCam = s_vCam;
 		s_eDrag = mode;
 		s_fDownX = ux;
 		s_fDownY = uy;
@@ -539,6 +581,11 @@ class EDN_Interact
 			grab = EDN_Scenario.At(anchor);
 
 		s_vGrab = grab;
+		s_vCarry = EDN_Scenario.At(anchor) - grab;
+		vector ground;
+		if (GroundHit(ux, uy, ground))
+			s_vCarry = EDN_Scenario.At(anchor) - ground;
+		s_vCarry[1] = 0;
 		s_fGrabAngle = Math.Atan2(grab[0] - EDN_Scenario.At(anchor)[0], grab[2] - EDN_Scenario.At(anchor)[2]) * RAD2DEG;
 
 		if (mode == EDN_EDrag.ALTITUDE)
@@ -689,10 +736,10 @@ class EDN_Interact
 		}
 
 		// Trigger lists: every click adds / removes one entry; a click on nothing ends the selection.
-		if (s_iPickKind == 1 || s_iPickKind == 2 || s_iPickKind == 3 || s_iPickKind == 4 || s_iPickKind == 5)
+		if (s_iPickKind == 1 || s_iPickKind == 2 || s_iPickKind == 3 || s_iPickKind == 4 || s_iPickKind == 5 || s_iPickKind >= 6)
 		{
 			EDN_Item chosen;
-			if (s_iPickKind == 1 || s_iPickKind == 3 || s_iPickKind == 5)
+			if (s_iPickKind == 1 || s_iPickKind == 3 || s_iPickKind == 5 || s_iPickKind >= 6)
 				chosen = PickRay(ux, uy);
 			else if (s_iPickKind == 4)
 				chosen = PickRayCat(ux, uy, EDN_ECat.VEHICLE, null);
@@ -714,6 +761,12 @@ class EDN_Interact
 				SetStatus(EDN_Scenario.ToggleBoard(waypoint, chosen));
 			else if (s_iPickKind == 4)
 				SetStatus(EDN_Scenario.ToggleDrop(waypoint, chosen));
+			else if (s_iPickKind == 6)
+				SetStatus(EDN_Scenario.ToggleSwitch(waypoint, chosen, waypoint.m_aOn, false));
+			else if (s_iPickKind == 7)
+				SetStatus(EDN_Scenario.ToggleSwitch(waypoint, chosen, waypoint.m_aOff, false));
+			else if (s_iPickKind == 8)
+				SetStatus(EDN_Scenario.ToggleSwitch(waypoint, chosen, waypoint.m_aDone, true));
 			else
 				SetStatus(EDN_Scenario.ToggleFx(waypoint, chosen));
 			return;
@@ -757,16 +810,25 @@ class EDN_Interact
 		if (s_eDrag == EDN_EDrag.NONE)
 			return;
 
-		int mx;
-		int my;
-		WidgetManager.GetMousePos(mx, my);
+		if (Held())
+			s_bHeld = true;
+		else if (s_bHeld)
+		{
+			OnMouseUp();
+			return;
+		}
+
+		// Over a panel the object waits, and goes on when the cursor is back.
+		if (EDN_EdenUI.CoversMouse())
+			return;
+
 		float ux;
 		float uy;
-		ToUnits(mx, my, ux, uy);
+		Cursor(ux, uy);
 
 		if (s_eDrag == EDN_EDrag.PENDING)
 		{
-			if (Math.Sqrt(Math.Pow(ux - s_fDownX, 2) + Math.Pow(uy - s_fDownY, 2)) < DRAG_THRESHOLD)
+			if (Math.Sqrt(Math.Pow(ux - s_fDownX, 2) + Math.Pow(uy - s_fDownY, 2)) < DRAG_THRESHOLD && vector.Distance(cameraPos, s_vDragCam) < 1)
 				return;
 
 			s_eDrag = EDN_EDrag.MOVE;
@@ -780,10 +842,20 @@ class EDN_Interact
 		if (s_eDrag == EDN_EDrag.MOVE)
 		{
 			vector hit;
-			if (!RayPlane(ux, uy, s_vGrab[1], hit))
+			if (!GroundHit(ux, uy, hit))
 				return;
 
-			vector delta = hit - s_vGrab;
+			// Seen from another place, what was under the cursor at first may be far from the object: it comes closer.
+			float moved = vector.Distance(cameraPos, s_vDragCam);
+			s_vDragCam = cameraPos;
+			float apart = s_vCarry.Length();
+			if (moved > 0.01 && apart > CARRY_MAX)
+				s_vCarry = s_vCarry * (Math.Max(CARRY_MAX, apart - moved) / apart);
+
+			int first = s_aDragIds.Find(s_iDragPrimary);
+			if (first < 0)
+				return;
+			vector delta = hit + s_vCarry - s_aStartPos[first];
 			for (int i = 0; i < s_aDragIds.Count(); i++)
 			{
 				EDN_Item item = EDN_Scenario.Find(s_aDragIds[i]);
@@ -846,20 +918,58 @@ class EDN_Interact
 	}
 
 	//------------------------------------------------------------------------------------------------
-	// Left button released (or the cursor left the viewport): confirm the drag.
+	// The cursor left the map, for example because the camera turns with the other button: as long as the left button
+	// is down the drag goes on.
+	static void OnMouseLeave()
+	{
+		if (s_eDrag != EDN_EDrag.NONE && Held())
+			return;
+		OnMouseUp();
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Esc: everything goes back to where it was. True when there was something to cancel.
+	static bool CancelDrag()
+	{
+		if (s_eDrag == EDN_EDrag.NONE)
+			return false;
+
+		bool moved = s_eDrag != EDN_EDrag.PENDING;
+		s_eDrag = EDN_EDrag.NONE;
+		s_bDirty = true;
+		if (!moved)
+			return true;
+
+		foreach (int i, int id : s_aDragIds)
+		{
+			EDN_Item item = EDN_Scenario.Find(id);
+			if (!item)
+				continue;
+
+			item.m_vPos = s_aStartPos[i];
+			item.m_vLive = item.m_vPos;
+			item.m_fYaw = s_aStartYaw[i];
+			EDN_Scenario.ApplyLive(item);
+			EDN_Scenario.Settle(item);
+		}
+		SetStatus("Cancelled: everything is where it was.");
+		return true;
+	}
+
+	//------------------------------------------------------------------------------------------------
+	// Left button released: confirm the drag.
 	static void OnMouseUp()
 	{
 		if (s_eDrag == EDN_EDrag.MOVE)
 		{
-			int mx;
-			int my;
-			WidgetManager.GetMousePos(mx, my);
 			float ux;
 			float uy;
-			ToUnits(mx, my, ux, uy);
+			Cursor(ux, uy);
 
 			// Dropping units on a vehicle puts them inside.
-			EDN_Item vehicle = PickRayCat(ux, uy, EDN_ECat.VEHICLE, s_aDragIds);
+			EDN_Item vehicle;
+			if (!EDN_EdenUI.CoversMouse())
+				vehicle = PickRayCat(ux, uy, EDN_ECat.VEHICLE, s_aDragIds);
 			int boarded = 0;
 			if (vehicle)
 			{
@@ -918,6 +1028,17 @@ class EDN_Interact
 	}
 
 	//------------------------------------------------------------------------------------------------
+	protected static void DrawSwitches(EDN_Item trigger, notnull array<int> ids, vector from, int color)
+	{
+		foreach (int id : ids)
+		{
+			EDN_Item item = EDN_Scenario.Find(id);
+			if (item && EDN_Links.IsShown(trigger.m_iId, id))
+				EDN_Canvas.Arrow(color, from, EDN_Scenario.MarkerPos(item));
+		}
+	}
+
+	//------------------------------------------------------------------------------------------------
 	// Markers, group / waypoint links and the move / rotate gizmo. Call every frame while editing.
 	static void DrawEditor()
 	{
@@ -948,6 +1069,9 @@ class EDN_Interact
 				color = EDN_Effects.KindColor(item.m_iFx);
 			else if (item.m_iCat == EDN_ECat.MARKER)
 				color = EDN_Markers.KindColor(item.m_iFx);
+			// Off at the start: the same colour, paler.
+			if (item.m_bOff)
+				color = (color & 0x00FFFFFF) | 0x60000000;
 			if (selected)
 			{
 				color = ARGB(255, 255, 220, 0);
@@ -1066,6 +1190,9 @@ class EDN_Interact
 					else if (rider)
 						EDN_Canvas.Arrow(ARGB(255, 120, 255, 120), marker, EDN_Scenario.MarkerPos(rider));
 				}
+				DrawSwitches(item, item.m_aOn, marker, ARGB(255, 60, 255, 220));
+				DrawSwitches(item, item.m_aOff, marker, ARGB(255, 150, 150, 150));
+				DrawSwitches(item, item.m_aDone, marker, ARGB(255, 255, 255, 255));
 				foreach (int dropId : item.m_aDrop)
 				{
 					EDN_Item dropped = EDN_Scenario.Find(dropId);
